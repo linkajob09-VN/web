@@ -3666,7 +3666,7 @@ function renderConsultMasterTable(list, containerId, opts) {
     // Cột 5 — kết quả (dropdown, sửa trực tiếp)
     html += '<td><select class="form-select lead-select" onclick="event.stopPropagation()" onchange="handleConsultResultChange(\'' + c.id + '\', this.value)">' +
       resultOptionsHtml(c.result) +
-      '</select></td>';
+      '</select>' + resultNextStepHtml_(c) + '</td>';
 
     // Cột 6 — NV phụ trách (dropdown, sửa trực tiếp)
     html += '<td><select class="form-select lead-select" onclick="event.stopPropagation()" onchange="assignRegToStaff(\'' + c.id + '\', this.value)">' +
@@ -3692,6 +3692,15 @@ function consultTimeLinkCellHtml(c) {
 
 // Cột "NEXT STEP" — dùng cho "Khách đã tư vấn" thay vì hiện lại thời gian tư vấn
 // (buổi đã xong nên xem giờ cũ không còn giá trị, cần biết bước tiếp theo hơn)
+// Dòng NEXT STEP hiện dưới ô chọn Kết quả (bảng Leads / Khách đăng ký tư vấn)
+function resultNextStepHtml_(c) {
+  var ns = String(c.nextStep || '').trim(), dl = String(c.nextStepDeadline || '').slice(0, 10);
+  if (!ns && !dl) return (c.result && !isRegisteredResult(c.result)) ? '<div style="font-size:11.5px;color:#B45309;margin-top:5px">➜ Chưa ghi next step</div>' : '';
+  var late = dl && dl < ymd(new Date()) && !isRegisteredResult(c.result);
+  return '<div style="margin-top:5px;font-size:11.5px;line-height:1.45"><span style="color:var(--muted);font-weight:700">➜ NEXT STEP</span>' +
+    (ns ? '<div style="font-size:12.5px;overflow-wrap:anywhere">' + escHtml(ns) + '</div>' : '') +
+    (dl ? '<div style="color:' + (late ? '#B91C1C;font-weight:700' : 'var(--muted)') + '">Hạn: ' + fmtDmy_(dl) + (late ? ' · quá hạn' : '') + '</div>' : '') + '</div>';
+}
 function consultNextStepCellHtml(c) {
   if (!c.nextStep) return '<span style="color:var(--muted);font-size:12.5px">— Chưa có —</span>';
   return '<div style="font-size:12.5px">' + c.nextStep + '</div>' +
@@ -9206,7 +9215,7 @@ function leadRowHtml(obj, saleStaff) {
 
   h += '<td><select class="form-select lead-select" onclick="event.stopPropagation()" onchange="handleConsultResultChange(\'' + escHtml(obj.id) + '\', this.value)">' +
     resultOptionsHtml(obj.result) +
-    '</select></td>';
+    '</select>' + resultNextStepHtml_(obj) + '</td>';
 
   h += '<td><select class="form-select lead-select" onclick="event.stopPropagation()" onchange="assignRegToStaff(\'' + escHtml(obj.id) + '\', this.value)">' +
     '<option value=""' + (!obj.staff ? ' selected' : '') + '>— Chưa gán —</option>' +
@@ -12454,7 +12463,7 @@ function wkNorm_(r) {
     closed: SLA_TERMINAL.indexOf(st) > -1 || reg, created: created, updated: upd,
     dept: String(raw ? r.interested_dept : (r.profile && r.profile.interestedDept) || '').trim(),
     question: String(raw ? r.question : (r.profile && r.profile.question) || '').trim(),
-    deadline: String(raw ? r.next_step_deadline : r.nextStepDeadline || ''), contacted: String(raw ? r.contacted_date : r.contactedDate || '') };
+    nextStep: String(raw ? r.next_step : r.nextStep || '').trim(), deadline: String(raw ? r.next_step_deadline : r.nextStepDeadline || ''), contacted: String(raw ? r.contacted_date : r.contactedDate || '') };
 }
 function wkPast_(n) { return !!(n.when && n.when <= new Date()); }
 function wkNoResult_(n) { return !!(n.date && wkPast_(n) && !n.result && !n.registered); }
@@ -12529,7 +12538,31 @@ function ljChecklistItem_(o) {
   }).join('') + (n > 8 ? '<div class="today-empty" style="padding:8px 24px;font-size:12px">+' + (n - 8 ) + ' mục nữa' + (o.action ? ' — bấm “' + (o.actionLabel || 'Mở danh sách') + '”' : '') + '</div>' : '') + '</div>';
   return h + '</div>';
 }
-function ljTodayRows_(leads, sessions, advisees, reqs, who) {
+// Gói dùng thử (Trial) không tính vào việc nhắc hết hạn
+function ljIsTrialPkg_(name) {
+  var s = String(name || '').trim().toLowerCase();
+  if (/trial|dùng thử|dung thu/.test(s)) return true;
+  var pk = (typeof PACKAGES_RAW !== 'undefined' ? PACKAGES_RAW : []).filter(function (p) { return String(p.name || '').trim().toLowerCase() === s; })[0];
+  return !!(pk && (pk.is_trial === true || String(pk.is_trial).toUpperCase() === 'TRUE'));
+}
+// Advisee còn hiệu lực và hết hạn trong EXPIRY_WARN_DAYS ngày (dùng chung quy tắc expiryAlert_), bỏ gói dùng thử
+function ljExpiringRows_(aes) {
+  var list = [];
+  (aes || []).forEach(function (ae) {
+    if (!ae || ljIsTrialPkg_(ae.pkg)) return;
+    var ex = expiryAlert_(ae); if (!ex.red) return;
+    list.push({ ae: ae, ex: ex });
+  });
+  list.sort(function (a, b) { return a.ex.daysLeft - b.ex.daysLeft; });
+  return list.map(function (o) {
+    var ae = o.ae, ex = o.ex, dl = ex.daysLeft;
+    return { title: ae.name || 'Advisee',
+      sub: 'Gói ' + escHtml(ae.pkg || '') + ' · hết hạn ' + fmtDmy_(ae.expiry) + ' · ' + (ae.sessionsUnlimited ? 'không giới hạn buổi' : (ex.remaining > 0 ? 'còn ' + ex.remaining + ' buổi chưa dùng' : 'đã dùng hết buổi')) + (ae.advisor && ae.advisor !== 'Chưa xếp' ? ' · Advisor ' + escHtml(ae.advisor) : ''),
+      badge: '<span class="sla-badge" style="background:' + (dl <= 2 ? '#FEE2E2;color:#B91C1C' : '#FEF3C7;color:#92400E') + '">' + (dl <= 0 ? 'Hết hạn hôm nay' : 'Còn ' + dl + ' ngày') + '</span>',
+      click: 'ljOpenAdvisee_(\'' + escHtml(ae.id) + '\')' };
+  });
+}
+function ljTodayRows_(leads, sessions, advisees, reqs, who, expAes) {
   var today = ymd(new Date()), sale = !!who;
   var cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 7); var cutKey = ymd(cutoff);
   var newLeads = leads.filter(function (c) { return !leadIsClosed(c) && String(c.status || 'Chưa liên hệ') === 'Chưa liên hệ'; })
@@ -12563,13 +12596,14 @@ function ljTodayRows_(leads, sessions, advisees, reqs, who) {
     return { title: x.advisee_name || r._ae_name || 'Advisee', sub: 'Buổi ' + escHtml(x.session_number || r._session_no || '') + (x.advisor_name ? ' · Advisor ' + escHtml(x.advisor_name) : '') + (reason ? ' · “' + escHtml(reason.length > 60 ? reason.slice(0, 60) + '…' : reason) + '”' : ''),
       badge: '<span class="sla-badge" style="background:#FEF3C7;color:#92400E">Chờ xác nhận</span>', click: sale ? '' : 'navTo(\'aee-reschedule\')' };
   });
-  return { newLeads: newLeads, noPrep: noPrep, newAe: newAe, resched: resched };
+  return { newLeads: newLeads, noPrep: noPrep, newAe: newAe, resched: resched, expiring: ljExpiringRows_(expAes) };
 }
 function ljTodayChecklistHtml_(R, sale) {
   return ljChecklistItem_({ title: 'Leads mới cần liên hệ', hint: 'Lead ở trạng thái “Chưa liên hệ” — nhắn Zalo / gọi để hẹn lịch tư vấn (SOP: trong 30 phút).', okText: 'Không còn lead mới nào chờ liên hệ.', rows: R.newLeads,
       action: sale ? 'switchStaffDetailTab(\'consult\')' : 'openLeadsWith(\'st:Chưa liên hệ\')' }) +
     ljChecklistItem_({ title: 'Khách chưa gửi form câu hỏi', hint: 'Advisee đã đặt lịch cố vấn nhưng chưa gửi CV / câu hỏi chuẩn bị — nhắc khách trước giờ hẹn (không gửi sẽ bị tự huỷ).', okText: 'Mọi buổi sắp tới đều đã có form chuẩn bị.', rows: R.noPrep, action: sale ? '' : 'navTo(\'lj-meetings\')', actionLabel: 'Mở lịch meeting' }) +
     ljChecklistItem_({ title: 'Advisee mới (từ 19h hôm qua)', hint: 'Khách mua khoá học hoặc cố vấn 1-1 từ 19:00 hôm qua đến 19:00 hôm nay — liên hệ hỗ trợ đặt lịch buổi đầu.', okText: 'Chưa có advisee mới từ 19h hôm qua.', rows: R.newAe, action: sale ? 'switchStaffDetailTab(\'care\')' : 'navTo(\'aee-list\')', actionLabel: 'Danh sách advisee' }) +
+    ljChecklistItem_({ title: 'Advisee sắp hết hạn', hint: 'Gói hết hạn trong ' + EXPIRY_WARN_DAYS + ' ngày tới (không tính gói dùng thử) — nhắc khách đặt lịch buổi còn lại hoặc tư vấn gia hạn / gói mới.', okText: 'Không có advisee nào sắp hết hạn trong ' + EXPIRY_WARN_DAYS + ' ngày tới.', rows: R.expiring, action: sale ? 'switchStaffDetailTab(\'care\')' : 'navTo(\'aee-list\')', actionLabel: 'Danh sách advisee' }) +
     ljChecklistItem_({ title: 'Meeting chờ đổi lịch', hint: 'Yêu cầu đổi lịch đang chờ bạn xác nhận.', okText: 'Không có yêu cầu đổi lịch nào đang chờ.', rows: R.resched, action: sale ? 'switchStaffDetailTab(\'meetings\')' : 'navTo(\'aee-reschedule\')', actionLabel: 'Xử lý' });
 }
 
@@ -12642,7 +12676,8 @@ function ljTaskDelete_(id) {
     var ads = (_todayBookings || []).filter(function (b) { return String(b.status || '').trim().toLowerCase() === 'confirmed'; }).map(function (b) {
       return { id: b.booking_id, name: b.advisee_name, pkg: b.package_name, advisor: b.advisor_name, date: String(b.created_at || '').slice(0, 10), ts: tsOf_(b.created_at) };
     });
-    var R = ljTodayRows_(d.leads, d.sessions, ads, d.reqs, '');
+    var expAes = (_todayBookings || []).filter(function (b) { return String(b.status || '').trim().toLowerCase() === 'confirmed'; }).map(function (b) { return buildAdviseeFromBooking(b, d.sessions || []); });
+    var R = ljTodayRows_(d.leads, d.sessions, ads, d.reqs, '', expAes);
     var h = pageHeader('Hôm nay', escHtml(todayLabelVN()) + ' · checklist cần xem qua mỗi ngày', '<button class="refresh-btn" onclick="loadTodayPageAsync()">↻ Làm mới</button>');
     if (d.failed && d.failed.length) h += '<div class="today-warn">Không tải được: ' + escHtml(d.failed.join(', ')) + '. Số liệu có thể chưa đầy đủ.</div>';
     if (_todayBookings === null) h += '<div style="font-size:12px;color:var(--muted);margin-bottom:10px">Đang tải danh sách advisee mới…</div>';
@@ -12652,7 +12687,7 @@ function ljTaskDelete_(id) {
     if (!_saleData || _saleData.loadedFor !== s.id) return skeletonRows(4);
     var d = _saleData;
     var ads = adviseesOfSale_(s).map(function (a) { return { id: a.id, name: a.name, pkg: a.pkg, advisor: a.advisor, date: String(a.registeredAt || '').slice(0, 10), ts: tsOf_(a.createdAtRaw || a.registeredAt) }; });
-    var R = ljTodayRows_(d.leads, d.sessions || [], ads, d.reqs || [], s.name);
+    var R = ljTodayRows_(d.leads, d.sessions || [], ads, d.reqs || [], s.name, adviseesOfSale_(s));
     var h = '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">' + escHtml(todayLabelVN()) + ' · checklist cần xem qua mỗi ngày</div>';
     if (d.failed && d.failed.length) h += '<div class="today-warn">Không tải được: ' + escHtml(d.failed.join(', ')) + '. Số liệu có thể chưa đầy đủ.</div>';
     return h + ljTasksHostHtml_() + ljTodayChecklistHtml_(R, true);
@@ -12757,7 +12792,70 @@ var LEAD_VIEWS = [
 })();
 
 // ═════════════════════════ TRANG "BÁO CÁO TUẦN" ═════════════════════════
-window.loadWeeklyReportAsync = function () { insLoadPage_('lj-weekly', 'Báo cáo tuần', renderWeeklyReport); };
+// ═════════════ BÁO CÁO TUẦN (v2): mốc thời gian tuỳ chọn · KPI · chart theo ngày · team sale · pending · kết quả · đang dùng · ngành ═════════════
+var WKR = { preset: 'week', from: '', to: '' };
+var _wkRendered = false, _wkExtrasErr = false;
+var WKR_MAX_DAYS = 92;
+function wkrRange_() {
+  var now = new Date(), t = new Date(now.getFullYear(), now.getMonth(), now.getDate()), a, b, p = WKR.preset;
+  if (p === 'week') { a = wkMonday_(t); b = new Date(a); b.setDate(b.getDate() + 6); }
+  else if (p === 'lastweek') { a = wkMonday_(t); a.setDate(a.getDate() - 7); b = new Date(a); b.setDate(b.getDate() + 6); }
+  else if (p === '7d') { b = t; a = new Date(t); a.setDate(a.getDate() - 6); }
+  else if (p === '30d') { b = t; a = new Date(t); a.setDate(a.getDate() - 29); }
+  else if (p === 'month') { a = new Date(t.getFullYear(), t.getMonth(), 1); b = new Date(t.getFullYear(), t.getMonth() + 1, 0); }
+  else { a = wkParseDate_(WKR.from) || t; b = wkParseDate_(WKR.to) || a; if (b < a) { var x = a; a = b; b = x; } }
+  var clamped = false;
+  if (Math.round((b - a) / 86400000) + 1 > WKR_MAX_DAYS) { a = new Date(b); a.setDate(a.getDate() - (WKR_MAX_DAYS - 1)); clamped = true; }
+  return { a: a, b: b, from: ymd(a), to: ymd(b), clamped: clamped };
+}
+window.wkrPreset_ = function (p) { var r = wkrRange_(); WKR.preset = p; if (p === 'custom') { WKR.from = r.from; WKR.to = r.to; } reportRerender(); };
+window.wkrCustom_ = function (k, v) { var r = wkrRange_(); WKR.from = r.from; WKR.to = r.to; WKR[k] = v; WKR.preset = 'custom'; reportRerender(); };
+window.loadWeeklyReportAsync = function () {
+  _wkRendered = false; _wkExtrasErr = false;
+  insLoadPage_('lj-weekly', 'Báo cáo tuần', renderWeeklyReport);
+  apiGet('getRevenueExtras', {}).then(function (r) {
+    _revExtras = (r && r.data) || { payments: [], enrollments: [], seasons: [], courses: [] };
+    if (_wkRendered && activeNavId === 'lj-weekly') reportRerender();
+  }).catch(function () {
+    _wkExtrasErr = true; _revExtras = _revExtras || { payments: [], enrollments: [], seasons: [], courses: [] };
+    if (_wkRendered && activeNavId === 'lj-weekly') reportRerender();
+  });
+};
+// Biểu đồ cột nhóm theo ngày (SVG, không cần thư viện)
+function wkrBars_(days, series, isMoney) {
+  var W = 900, H = 230, pl = isMoney ? 52 : 36, pr = 8, pt = 10, pb = 26, n = days.length, ph = H - pt - pb;
+  var max = 0; days.forEach(function (d) { series.forEach(function (s) { max = Math.max(max, d[s.k] || 0); }); });
+  var rough = Math.max(max, 1) / 4, mag = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10)), f = rough / mag;
+  var step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag; if (!isMoney) step = Math.max(1, step);
+  var top = step * 4, slot = (W - pl - pr) / n, gw = slot * 0.78, bw = gw / series.length, skip = Math.ceil(n / 15);
+  var fmt = function (v) { return isMoney ? ljRevMoney_(v) : String(Math.round(v * 10) / 10); };
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img">';
+  for (var g = 0; g <= 4; g++) {
+    var y = pt + ph - g * step / top * ph;
+    s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y + '" y2="' + y + '" stroke="#EEECE8"/><text x="' + (pl - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" style="fill:var(--muted)">' + fmt(g * step) + '</text>';
+  }
+  days.forEach(function (d, i) {
+    series.forEach(function (se, j) {
+      var v = d[se.k] || 0, hh = v / top * ph, x = pl + i * slot + (slot - gw) / 2 + j * bw;
+      if (v > 0) s += '<rect x="' + x.toFixed(1) + '" y="' + (pt + ph - hh).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + hh.toFixed(1) + '" rx="2" fill="' + se.c + '"><title>' + d.label + ' · ' + se.l + ': ' + (isMoney ? fmtMoney(v) : v) + '</title></rect>';
+    });
+    if (i % skip === 0) s += '<text x="' + (pl + i * slot + slot / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="11" style="fill:var(--muted)">' + d.label + '</text>';
+  });
+  return s + '</svg>';
+}
+function wkrLegend_(series) {
+  return '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:8px">' + series.map(function (s) { return '<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:' + s.c + ';margin-right:5px"></i>' + s.l + '</span>'; }).join('') + '</div>';
+}
+// Bảng đếm theo loại (sản phẩm / khoá học)
+function wkrCountTbl_(head, map, universe, emptyTxt) {
+  var keys = {}; (universe || []).forEach(function (k) { keys[k] = 1; }); Object.keys(map).forEach(function (k) { keys[k] = 1; });
+  var list = Object.keys(keys).sort(function (a, b) { return (map[b] || 0) - (map[a] || 0) || a.localeCompare(b); });
+  var total = list.reduce(function (t, k) { return t + (map[k] || 0); }, 0);
+  if (!list.length) return '<div class="card"><div class="today-empty">' + emptyTxt + '</div></div>';
+  return '<div class="card" style="overflow-x:auto"><table class="bookings-table"><thead><tr><th>' + head + '</th><th style="text-align:right">SỐ KHÁCH</th></tr></thead><tbody>' +
+    list.map(function (k) { var v = map[k] || 0; return '<tr><td>' + escHtml(k) + '</td><td style="text-align:right;' + (v ? 'font-weight:700' : 'color:var(--muted)') + '">' + v + '</td></tr>'; }).join('') +
+    '<tr><td><b>Tổng</b></td><td style="text-align:right"><b>' + total + '</b></td></tr></tbody></table></div>';
+}
 // Khách vận hành cần xử lý: hết hạn còn buổi · sắp hết hạn (10 ngày) · mua nhưng chưa dùng buổi nào
 function wkOpsIssues_(bookings, sessions) {
   var today = ymd(new Date()), out = [];
@@ -12789,42 +12887,87 @@ function wkOpsIssues_(bookings, sessions) {
   return out.sort(function (a, b) { return a.rank - b.rank || String(a.expiry || '9999').localeCompare(String(b.expiry || '9999')); });
 }
 window.renderWeeklyReport = function () {
-  var now = new Date(), today = ymd(now);
-  var leadsRaw = (_insData && _insData.leads) || [], bookings = (_insData && _insData.bookings) || [], sessions = (_insData && _insData.sessions) || [];
+  _wkRendered = true;
+  var R = wkrRange_(), from = R.from, to = R.to, today = ymd(new Date());
+  var D = _insData || {}, leadsRaw = D.leads || [], bookings = D.bookings || [], sessions = D.sessions || [];
+  var X = _revExtras, ready = !!X; X = X || { payments: [], enrollments: [], seasons: [], courses: [] };
+  var inR = function (s) { s = String(s || '').slice(0, 10); return s >= from && s <= to; };
   var all = leadsRaw.filter(function (r) { return r.lead_id; }).map(wkNorm_);
-  var booked = all.filter(function (n) { return n.booked && n.date >= '2020-01-01'; });
-  var thisMon = wkMonday_(now), W = Math.max(1, Number(WK.weeks) || 2);
-  var winStart = new Date(thisMon); winStart.setDate(winStart.getDate() - 7 * (W - 1));
-  var winKey = ymd(winStart), endKey = today;
-  var inWin = booked.filter(function (n) { return n.date >= winKey && n.date <= ymd(new Date(thisMon.getFullYear(), thisMon.getMonth(), thisMon.getDate() + 6)); });
-  var regOf = function (l) { return l.filter(function (n) { return n.registered; }).length; };
-  var noResOf = function (l) { return l.filter(wkNoResult_).length; };
+  var leadsIn = all.filter(function (n) { return n.created && inR(ymd(n.created)); });
+  var inWin = all.filter(function (n) { return n.booked && n.date >= '2020-01-01' && inR(n.date); });
   var sec = function (t, sub) { return '<div class="rp-sec">' + t + (sub ? ' <span style="text-transform:none;letter-spacing:0;font-weight:500">· ' + sub + '</span>' : '') + '</div>'; };
   var tbl = function (heads, rows, empty, right) {
     return '<div class="card" style="overflow-x:auto">' + (rows.length ? '<table class="bookings-table"><thead><tr>' + heads.map(function (x, i) { return '<th' + (right && right.indexOf(i) > -1 ? ' style="text-align:right"' : '') + '>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table>' : '<div class="today-empty" style="padding:20px">' + empty + '</div>') + '</div>';
   };
   var td = function (v, r) { return '<td' + (r ? ' style="text-align:right"' : '') + '>' + v + '</td>'; };
-
-  // 1) Bảng theo tuần (9 tuần)
-  var weekRows = [], weekStats = [];
-  for (var i = 8; i >= 0; i--) {
-    var ws = new Date(thisMon); ws.setDate(ws.getDate() - 7 * i); var we = new Date(ws); we.setDate(we.getDate() + 6);
-    var k1 = ymd(ws), k2 = ymd(we);
-    var wl = booked.filter(function (n) { return n.date >= k1 && n.date <= k2; });
-    var reg = regOf(wl), nr = noResOf(wl), rate = wkPct_(reg, wl.length);
-    var upcoming = wl.filter(function (n) { return !wkPast_(n); }).length;
-    weekStats.push({ start: ws, n: wl.length, reg: reg, rate: rate, nr: nr, current: i === 0 });
-    weekRows.push('<tr><td><b>' + wkLbl_(ws) + '</b>' + (i === 0 ? ' <span style="font-size:11px;color:var(--muted)">(tuần này)</span>' : '') + '</td>' + td(wl.length, 1) + td(reg, 1) +
-      '<td style="text-align:right"><b>' + (rate === null ? '—' : rate + '%') + '</b></td><td style="width:140px"><div style="height:8px;background:#EEECE8;border-radius:100px;overflow:hidden"><div style="height:100%;width:' + (rate || 0) + '%;background:#16A34A"></div></div></td>' +
-      '<td style="text-align:right;' + (nr ? 'color:#DC2626;font-weight:700' : '') + '">' + nr + '</td>' + td(upcoming || '', 1) + '</tr>');
-  }
-  // 2) Theo người phụ trách (trong cửa sổ)
-  var by = {};
-  inWin.forEach(function (n) { var k = n.staff || 'Chưa gán người'; (by[k] = by[k] || []).push(n); });
-  var staffRows = Object.keys(by).sort(function (a, b) { return by[b].length - by[a].length; }).map(function (k) {
-    var l = by[k], r = regOf(l), nr = noResOf(l);
-    return '<tr><td><b>' + escHtml(k) + '</b></td>' + td(l.length, 1) + td(r, 1) + '<td style="text-align:right"><b>' + (wkPct_(r, l.length) === null ? '—' : wkPct_(r, l.length) + '%') + '</b></td><td style="text-align:right;' + (nr ? 'color:#DC2626;font-weight:700' : '') + '">' + nr + '</td></tr>';
+  // ── Gán khách / doanh thu cho Sale: booking.sale_name → (học viên) → Sale của lead cùng email/SĐT → "Chưa gán" ──
+  var idxE = {}, idxP = {};
+  all.slice().sort(function (a, b) { return (a.created ? a.created.getTime() : 0) - (b.created ? b.created.getTime() : 0); }).forEach(function (n) {
+    if (!n.staff) return; var e = insEmailKey_(n.email), p = insPhoneKey_(n.phone); if (e) idxE[e] = n.staff; if (p) idxP[p] = n.staff;
   });
+  var ownerOf = function (sale, email, phone) { var s = String(sale || '').trim(); if (s) return s; return idxE[insEmailKey_(email)] || idxP[insPhoneKey_(phone)] || 'Chưa gán'; };
+  var seasonBy = {}, courseBy = {}, bkById = {}, enById = {}, paidByEn = {};
+  X.courses.forEach(function (c) { courseBy[c.course_id] = c; });
+  X.seasons.forEach(function (s) { seasonBy[s.season_id] = s; });
+  X.enrollments.forEach(function (en) { enById[en.enrollment_id] = en; });
+  X.payments.forEach(function (p) { if (p.type === 'course') paidByEn[p.ref_id] = (paidByEn[p.ref_id] || 0) + (Number(p.amount) || 0); });
+  bookings.forEach(function (b) { bkById[b.booking_id] = b; });
+  var seasonLabel = function (id) { var s = seasonBy[id] || {}, c = courseBy[s.course_id] || {}; return (c.name || s.name || 'Khoá học') + (s.season_no ? ' · Mùa ' + s.season_no : ''); };
+  var seasonPrice = function (id) { return Number((seasonBy[id] || {}).price_full) || 0; };
+
+  // ── Gom số liệu theo ngày + theo Sale ──
+  var days = [], dayBy = {};
+  for (var dt = new Date(R.a); dt <= R.b; dt.setDate(dt.getDate() + 1)) { var o = { key: ymd(dt), label: dt.getDate() + '/' + (dt.getMonth() + 1), lead: 0, meet: 0, cus: 0, rev: 0 }; days.push(o); dayBy[o.key] = o; }
+  var team = {}, T = function (name) { return team[name] || (team[name] = { name: name, lead: 0, meet: 0, adv: 0, stu: 0, rev: 0 }); };
+  try { (sheetData.staffList || []).filter(function (st) { return isSaleLike_(st) && st.active; }).forEach(function (st) { T(st.name); }); } catch (e) { }
+  leadsIn.forEach(function (n) { T(n.staff || 'Chưa gán').lead++; var o = dayBy[ymd(n.created)]; if (o) o.lead++; });
+  inWin.forEach(function (n) { T(n.staff || 'Chưa gán').meet++; if (dayBy[n.date]) dayBy[n.date].meet++; });
+  var cusAdv = 0, cusStu = 0, rev = 0, revFull = 0, revInst = 0, revCourse = 0;
+  bookings.filter(bookingCounts).forEach(function (b) {
+    var dk = String(b.created_at || '').slice(0, 10); if (!inR(dk)) return;
+    var own = ownerOf(b.sale_name, b.advisee_email, b.advisee_phone);
+    cusAdv++; T(own).adv++; dayBy[dk].cus++;
+    if (String(b.pay_mode || '').toLowerCase() !== 'installment') { var a = Number(b.package_price) || 0; rev += a; revFull += a; T(own).rev += a; dayBy[dk].rev += a; }
+  });
+  X.payments.forEach(function (p) {
+    var dk = String(p.paid_at || '').slice(0, 10); if (!inR(dk)) return;
+    var amt = Number(p.amount) || 0, own;
+    if (p.type === 'installment') { var b = bkById[p.ref_id] || {}; own = ownerOf(b.sale_name, b.advisee_email, b.advisee_phone); revInst += amt; }
+    else if (p.type === 'course') { var en = enById[p.ref_id] || {}; own = ownerOf(en.sale_name, en.email, en.phone); revCourse += amt; }
+    else return;
+    rev += amt; T(own).rev += amt; dayBy[dk].rev += amt;
+  });
+  X.enrollments.forEach(function (en) {
+    var dk = String(en.enrolled_at || '').slice(0, 10); if (!inR(dk)) return;
+    cusStu++; T(ownerOf(en.sale_name, en.email, en.phone)).stu++; dayBy[dk].cus++;
+  });
+  var teamRows = Object.keys(team).map(function (k) { return team[k]; }).sort(function (a, b) { return b.rev - a.rev || b.adv + b.stu - a.adv - a.stu || b.lead - a.lead || a.name.localeCompare(b.name); });
+  var tot = teamRows.reduce(function (t, x) { t.lead += x.lead; t.meet += x.meet; t.adv += x.adv; t.stu += x.stu; t.rev += x.rev; return t; }, { lead: 0, meet: 0, adv: 0, stu: 0, rev: 0 });
+  var cusCell = function (x) { return '<b>' + (x.adv + x.stu) + '</b>' + (x.adv + x.stu ? ' <span style="font-size:11.5px;color:var(--muted)">(' + x.adv + ' advisee · ' + x.stu + ' học viên)</span>' : ''); };
+  var teamHtmlRows = teamRows.map(function (x) {
+    return '<tr><td><b>' + escHtml(x.name) + '</b></td>' + td(x.lead, 1) + td(x.meet, 1) + td(cusCell(x), 1) + td('<b>' + ljRevMoney_(x.rev) + '</b>', 1) + '</tr>';
+  });
+  if (teamRows.length) teamHtmlRows.push('<tr style="background:var(--bg)"><td><b>Tổng</b></td>' + td('<b>' + tot.lead + '</b>', 1) + td('<b>' + tot.meet + '</b>', 1) + td(cusCell(tot), 1) + td('<b>' + ljRevMoney_(tot.rev) + '</b>', 1) + '</tr>');
+
+  // ── Sản phẩm (cố vấn 1-1) & khoá học: khách đang pending / đang dùng ──
+  var pkgOn = function (p) { return !(p.active === false || String(p.active).toUpperCase() === 'FALSE'); };
+  var pkgNames = (typeof PACKAGES_RAW !== 'undefined' ? PACKAGES_RAW : []).filter(pkgOn).map(function (p) { return String(p.name || '').trim(); }).filter(Boolean);
+  var pPend = {}, pAct = {}, cPend = {}, cAct = {};
+  bookings.forEach(function (b) {
+    var st = String(b.status || '').trim().toLowerCase(), nm = String(b.package_name || '').trim() || 'Không rõ gói';
+    if (st === 'pending_payment') pPend[nm] = (pPend[nm] || 0) + 1;
+    if (st === 'confirmed') {
+      var ae = buildAdviseeFromBooking(b, sessions);
+      var ended = !ae.sessionsUnlimited && ae.sessionsTotal > 0 && ae.sessionsDone >= ae.sessionsTotal, expired = !!ae.expiry && ae.expiry < today;
+      if (!ended && !expired) pAct[nm] = (pAct[nm] || 0) + 1;
+    }
+  });
+  X.enrollments.forEach(function (en) {
+    var lab = seasonLabel(en.season_id), paid = paidByEn[en.enrollment_id] || 0, closed = String((seasonBy[en.season_id] || {}).status || '').trim() === 'Đã đóng';
+    if (seasonPrice(en.season_id) > paid) cPend[lab] = (cPend[lab] || 0) + 1;
+    if (!closed && paid > 0) cAct[lab] = (cAct[lab] || 0) + 1;
+  });
+  var openSeasons = X.seasons.filter(function (s) { return String(s.status || '').trim() !== 'Đã đóng'; }).map(function (s) { return seasonLabel(s.season_id); });
   // 3) Kết quả / lý do fail
   var rc = {}; var cntReg = 0;
   inWin.forEach(function (n) {
@@ -12854,85 +12997,53 @@ window.renderWeeklyReport = function () {
       (deptKeys.length > 10 ? '<div style="font-size:11.5px;color:var(--muted);margin-top:4px">+ ' + (deptKeys.length - 10) + ' ngành khác (' + deptKeys.slice(10).reduce(function (t, k) { return t + dept[k]; }, 0) + ' lead)</div>' : '') +
       '</div></div>'
     : '<div class="card"><div class="today-empty">Chưa có lead điền ngành.</div></div>';
-  // 5) Vận hành
-  var ops = wkOpsIssues_(bookings, sessions);
-  var conf = bookings.filter(function (b) { return String(b.status || '').trim().toLowerCase() === 'confirmed'; });
-  var sold = conf.reduce(function (s, b) { return s + (Number(b.sessions_total) || 0); }, 0);
-  var real = sessions.filter(function (s) { return s.booking_id; });
-  var cnt = function (st) { return real.filter(function (s) { return String(s.status || '').trim().toLowerCase() === st; }).length; };
-  var done = cnt('completed'), sched = cnt('scheduled'), canc = cnt('cancelled') + cnt('canceled');
-  var staleSched = real.filter(function (s) { return String(s.status || '').trim().toLowerCase() === 'scheduled' && String(s.scheduled_date || '').slice(0, 10) < today && String(s.scheduled_date || '').slice(0, 10); }).length;
-  var bkIn = function (a, b) { return conf.filter(function (x) { var d = String(x.created_at || '').slice(0, 10); return d >= a && d <= b; }); };
-  var lastMon = new Date(thisMon); lastMon.setDate(lastMon.getDate() - 7); var lastSun = new Date(thisMon); lastSun.setDate(lastSun.getDate() - 1);
-  var bkThis = bkIn(ymd(thisMon), today), bkLast = bkIn(ymd(lastMon), ymd(lastSun));
-  var sumP = function (l) { return l.reduce(function (s, b) { return s + (Number(b.package_price) || 0); }, 0); };
-  var opsRows = ops.slice(0, 15).map(function (o) {
-    var c = o.kind === 'expired' ? '#DC2626' : (o.kind === 'soon' ? '#D97706' : '#6B7280');
-    return '<tr onclick="navToStaffAdviseeDetail(\'' + escHtml(o.ae.id) + '\',\'staffcare\')" style="cursor:pointer"><td><b>' + escHtml(o.ae.name) + '</b></td><td>' + escHtml(o.ae.advisor || '—') + '</td><td>' + escHtml(o.ae.pkg) + '</td><td>' + o.remaining + '/' + o.ae.sessionsTotal + ' buổi</td><td>' + (o.ae.expiry ? fmtDMY(o.ae.expiry) : '—') + '</td><td style="color:' + c + ';font-weight:700">' + escHtml(o.note) + '</td></tr>';
-  });
-  // 6) Follow-up hôm nay + cảnh báo
-  var g = wkGroups_(all, bookings);
-  var items = [];
-  var nrAll = booked.filter(wkNoResult_).length;
-  if (nrAll >= 1) items.push({ lv: nrAll >= 5 ? 'red' : 'amber', t: nrAll + ' lead đã tư vấn nhưng chưa ghi kết quả', x: 'Thiếu kết quả thì tỷ lệ chốt thật có thể cao hơn số đang hiện. Sale cập nhật cột “Kết quả” ngay sau buổi tư vấn.' });
-  if (g.stale.length) items.push({ lv: g.stale.length >= 5 ? 'red' : 'amber', t: g.stale.length + ' lead mở quá 48 giờ chưa được cập nhật', x: 'Liên hệ lại hoặc đổi trạng thái để không bỏ sót khách.' });
-  if (g.unassigned.length) items.push({ lv: 'amber', t: g.unassigned.length + ' lead chưa gán người phụ trách', x: 'Chia cho Sale trong tab Leads (lọc “Chưa gán người”).' });
-  var full = weekStats.filter(function (w) { return !w.current && w.n >= 3; });
-  if (full.length >= 3) { var last = full[full.length - 1], prev = full.slice(-5, -1), avg = Math.round(prev.reduce(function (s, w) { return s + (w.rate || 0); }, 0) / prev.length); if (last.rate !== null && avg - last.rate >= 15) items.push({ lv: 'amber', t: 'Tỷ lệ chốt tuần ' + wkLbl_(last.start) + ' giảm còn ' + last.rate + '% (TB các tuần trước ' + avg + '%)', x: 'Kiểm tra số lead chưa ghi kết quả của tuần đó trước khi kết luận.' }); }
-  var exp = ops.filter(function (o) { return o.kind === 'expired'; }).length, soon = ops.filter(function (o) { return o.kind === 'soon'; }).length;
-  if (exp) items.push({ lv: 'red', t: exp + ' khách đã hết hạn nhưng còn buổi chưa dùng', x: 'Quyết định gia hạn hay đặt lịch bù (bảng “Khách vận hành cần xử lý”).' });
-  if (soon) items.push({ lv: 'amber', t: soon + ' khách sắp hết hạn trong 10 ngày', x: 'Nhắc khách đặt lịch trước hạn.' });
-  if (staleSched) items.push({ lv: 'amber', t: staleSched + ' buổi còn trạng thái “scheduled” nhưng ngày đã qua', x: 'Có thể là dữ liệu thử hoặc chưa cập nhật — dọn lại trong Sheet Sessions.' });
-  items.sort(function (a, b) { return (a.lv === 'red' ? 0 : 1) - (b.lv === 'red' ? 0 : 1); });
-  var wkEnd = new Date(thisMon); wkEnd.setDate(wkEnd.getDate() + 6);
-  var rate = wkPct_(regOf(inWin), inWin.length), nrWin = noResOf(inWin);
-
-  var h = pageHeader('Báo cáo tuần', 'Lead chốt lịch, tỷ lệ chốt, theo người phụ trách, lý do chưa đăng ký, khách vận hành và việc follow-up — tự tính từ Sheet mỗi lần mở',
-    '<button class="update-btn" onclick="window.print()">⬇ Xuất PDF</button>');
-  h += '<div class="card period-bar"><div class="period-bar-inner"><div class="period-nav"><div class="period-label">Từ ' + wkLbl_(winStart) + ' đến ' + wkLbl_(now) + '/' + now.getFullYear() + '</div></div>' +
-    '<label style="font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center">Xem gộp <select class="form-select" style="padding:6px 10px;width:auto" onchange="WK.weeks=+this.value;reportRerender()">' +
-    [1, 2, 4, 8].map(function (w) { return '<option value="' + w + '"' + (W === w ? ' selected' : '') + '>' + w + ' tuần gần nhất</option>'; }).join('') + '</select></label></div></div>';
-  h += '<div id="report-printable"><div class="print-only"><h2 style="margin:0 0 4px">Báo cáo tuần LinkaJob</h2><div style="color:#666;font-size:13px;margin-bottom:16px">' + wkLbl_(winStart) + ' – ' + wkLbl_(now) + '/' + now.getFullYear() + '</div></div>';
-
-  var redN = items.filter(function (x) { return x.lv === 'red'; }).length;
-  h += '<div class="rp-banner ' + (redN ? 'red' : (items.length ? 'amber' : 'green')) + '"><span class="rp-ic">' + (redN ? '⚠️' : (items.length ? '👀' : '✅')) + '</span><div><b>' +
-    (items.length ? 'Cần chú ý: ' + redN + ' vấn đề nghiêm trọng, ' + (items.length - redN) + ' cần theo dõi' : 'Không có cảnh báo trong kỳ này') + '</b></div></div>';
-  if (items.length) h += '<div class="rp-act">' + items.map(function (x) { return '<div class="rp-act-i"><span class="rp-dot ' + x.lv + '"></span><div><div class="rp-act-t">' + escHtml(x.t) + '</div><div class="rp-act-x">' + escHtml(x.x) + '</div></div></div>'; }).join('') + '</div>';
-
+  // ── Giao diện ──
+  var pr = function (k, l) { return '<button class="seg-btn' + (WKR.preset === k ? ' active' : '') + '" onclick="wkrPreset_(\'' + k + '\')">' + l + '</button>'; };
   var kp = function (cls, l, v, d) { return '<div class="rp-kpi ' + cls + '"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="d">' + d + '</div></div>'; };
+  var rangeTxt = fmtDMY(from) + ' – ' + fmtDMY(to);
+  var h = pageHeader('Báo cáo tuần', 'Lead, meeting tư vấn, khách đăng ký và doanh thu theo mốc thời gian bạn chọn — tự tính từ Sheet mỗi lần mở',
+    '<button class="update-btn" onclick="window.print()">⬇ Xuất PDF</button>');
+  h += '<div class="card period-bar"><div class="period-bar-inner" style="flex-wrap:wrap;gap:12px"><div class="period-nav"><div class="period-label">' + rangeTxt + '</div></div>' +
+    '<div class="seg">' + pr('week', 'Tuần này') + pr('lastweek', 'Tuần trước') + pr('7d', '7 ngày') + pr('30d', '30 ngày') + pr('month', 'Tháng này') + pr('custom', 'Tuỳ chọn') + '</div>' +
+    '<div style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)">Từ <input type="date" class="form-input" style="width:auto;padding:6px 10px" value="' + from + '" onchange="wkrCustom_(\'from\',this.value)"> đến <input type="date" class="form-input" style="width:auto;padding:6px 10px" value="' + to + '" onchange="wkrCustom_(\'to\',this.value)"></div></div></div>';
+  if (R.clamped) h += '<div class="today-warn">Mốc thời gian dài hơn ' + WKR_MAX_DAYS + ' ngày — báo cáo chỉ hiển thị ' + WKR_MAX_DAYS + ' ngày gần nhất của mốc đã chọn.</div>';
+  if (_wkExtrasErr) h += '<div class="today-warn">Không tải được dữ liệu thu tiền / khoá học — doanh thu trả góp, học phí và số học viên có thể chưa đầy đủ.</div>';
+  else if (!ready) h += '<div style="font-size:12px;color:var(--muted);margin:0 4px 10px">Đang tải dữ liệu thu tiền và học viên khoá học…</div>';
+  if (_insData && _insData.partial) h += '<div class="today-warn">Một số nguồn dữ liệu chưa tải được nên số liệu có thể chưa đầy đủ.</div>';
+  h += '<div id="report-printable"><div class="print-only"><h2 style="margin:0 0 4px">Báo cáo tuần LinkaJob</h2><div style="color:#666;font-size:13px;margin-bottom:16px">' + rangeTxt + '</div></div>';
+
+  // 2) KPI tổng
   h += '<div class="rp-kpis">' +
-    kp('', 'Lead đã chốt lịch', inWin.length, '<span class="rp-d-n">' + W + ' tuần gần nhất · có link Meet</span>') +
-    kp(rate === null ? '' : (rate < 20 ? 'red' : rate < 35 ? 'amber' : 'green'), 'Tỷ lệ chốt', rate === null ? '—' : rate + '%', '<span class="rp-d-n">' + regOf(inWin) + ' đăng ký / ' + inWin.length + ' lead</span>') +
-    kp(nrWin ? 'amber' : 'green', 'Chưa ghi kết quả', nrWin, '<span class="rp-d-n">Đã tư vấn xong nhưng chưa chọn kết quả</span>') +
-    kp('', 'Booking mới tuần này', bkThis.length, '<span class="rp-d-n">' + ljRevMoney_(sumP(bkThis)) + ' · tuần trước ' + bkLast.length + ' (' + ljRevMoney_(sumP(bkLast)) + ')</span>') + '</div>';
+    kp('', 'Lead đăng ký tư vấn', leadsIn.length, '<span class="rp-d-n">Lead mới tạo trong mốc thời gian</span>') +
+    kp('', 'Meeting tư vấn', inWin.length, '<span class="rp-d-n">Lead đã chốt lịch (có link Meet) trong mốc</span>') +
+    kp('green', 'Khách hàng đăng ký', cusAdv + cusStu, '<span class="rp-d-n">' + cusAdv + ' advisee · ' + cusStu + ' học viên khoá học</span>') +
+    kp('green', 'Doanh thu', ljRevMoney_(rev), '<span class="rp-d-n">Gói đóng đủ ' + ljRevMoney_(revFull) + ' · Trả góp ' + ljRevMoney_(revInst) + ' · Khoá học ' + ljRevMoney_(revCourse) + '</span>') + '</div>';
+  h += '<div style="font-size:12px;color:var(--muted);margin:-6px 4px 14px;line-height:1.6">Doanh thu = tiền thực thu trong mốc: gói đóng đủ tính theo ngày đăng ký, trả góp và học phí khoá học tính theo từng lần thu (cùng cách tính với báo cáo Doanh thu).</div>';
 
-  h += sec('Số khách và tỷ lệ chốt theo tuần tư vấn', 'chỉ tính lead đã chốt lịch (có link Meet), xếp theo ngày tư vấn');
-  h += tbl(['TUẦN BẮT ĐẦU', 'LEAD CHỐT LỊCH', 'ĐĂNG KÝ', 'TỶ LỆ CHỐT', '', 'CHƯA GHI KẾT QUẢ', 'SẮP DIỄN RA'], weekRows, 'Chưa có dữ liệu.', [1, 2, 3, 5, 6]);
-  h += '<div style="font-size:12px;color:var(--muted);margin:-8px 4px 14px">Tỷ lệ chốt = lead có kết quả “Đăng ký” hoặc đã chuyển thành khách ÷ lead đã chốt lịch. Tuần gần đây còn thấp vì nhiều lead chưa ghi kết quả hoặc chưa tới buổi.</div>';
+  // 3) Chart theo ngày
+  var sCnt = [{ k: 'lead', l: 'Lead đăng ký tư vấn', c: '#F4451A' }, { k: 'meet', l: 'Meeting tư vấn', c: '#2563EB' }, { k: 'cus', l: 'Khách đăng ký', c: '#16A34A' }];
+  h += sec('Biểu đồ theo ngày', rangeTxt);
+  h += '<div class="two-col"><div class="card"><div style="padding:16px 20px 14px"><div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Lead · Meeting · Khách đăng ký</div>' + wkrLegend_(sCnt) + wkrBars_(days, sCnt, false) + '</div></div>' +
+    '<div class="card"><div style="padding:16px 20px 14px"><div style="font-weight:700;font-size:13.5px;margin-bottom:8px">Doanh thu</div>' + wkrLegend_([{ l: 'Doanh thu thực thu', c: '#0F766E' }]) + wkrBars_(days, [{ k: 'rev', l: 'Doanh thu', c: '#0F766E' }], true) + '</div></div></div>';
 
-  h += '<div class="two-col"><div>' + sec('Team Sale · theo người phụ trách', wkLbl_(winStart) + ' – ' + wkLbl_(now)) +
-    tbl(['NGƯỜI PHỤ TRÁCH', 'CHỐT LỊCH', 'ĐĂNG KÝ', 'TỶ LỆ', 'CHƯA GHI KQ'], staffRows, 'Chưa có lead chốt lịch trong kỳ.', [1, 2, 3, 4]) +
-    (inWin.length && inWin.length < 15 ? '<div style="font-size:12px;color:var(--muted);margin:-8px 4px 10px">Mẫu còn nhỏ (' + inWin.length + ' lead) nên chưa đủ để so sánh từng người.</div>' : '') + '</div>' +
-    '<div>' + sec('Kết quả & lý do chưa đăng ký') + tbl(['KẾT QUẢ', 'SỐ LEAD', '%'], resRows, 'Chưa có dữ liệu.', [1, 2]) + '</div></div>';
+  // 4) Team sale
+  h += sec('Team Sale · theo từng thành viên', rangeTxt);
+  h += tbl(['THÀNH VIÊN', 'LEAD ĐK TƯ VẤN', 'MEETING TƯ VẤN', 'KHÁCH ĐĂNG KÝ (ADVISEE + HỌC VIÊN)', 'DOANH THU'], teamHtmlRows, 'Chưa có dữ liệu Sale trong mốc này.', [1, 2, 3, 4]);
+  h += '<div style="font-size:12px;color:var(--muted);margin:-8px 4px 14px">Khách đăng ký và doanh thu tính cho Sale phụ trách booking; khách chưa gán Sale được ghép theo Sale của lead cùng email / SĐT, không ghép được thì vào “Chưa gán”.</div>';
 
-  h += sec('Khách vận hành cần xử lý (' + ops.length + ')', 'hết hạn còn buổi · sắp hết hạn 10 ngày · mua nhưng chưa dùng');
-  h += '<div class="card" style="margin-bottom:6px"><div style="padding:14px 24px;font-size:13px;line-height:1.7">Tổng <b>' + conf.length + '</b> booking · <b>' + sold + '</b> buổi đã bán · <b>' + done + '</b> đã hoàn thành' + (sold ? ' (' + wkPct_(done, sold) + '%)' : '') + ' · <b>' + sched + '</b> đang “scheduled” · <b>' + canc + '</b> huỷ' + (staleSched ? ' · <span style="color:#D97706;font-weight:700">' + staleSched + ' buổi scheduled đã quá ngày</span>' : '') + '</div></div>';
-  h += tbl(['KHÁCH', 'ADVISOR', 'GÓI', 'CÒN LẠI', 'HẠN', 'VẤN ĐỀ'], opsRows, '✓ Không có khách nào cần xử lý gấp.') + (ops.length > 15 ? '<div style="font-size:12px;color:var(--muted);margin:-8px 4px 14px">Hiển thị 15 / ' + ops.length + ' khách.</div>' : '');
+  // 5) Sản phẩm & khoá học — đang pending
+  h += sec('Sản phẩm & khoá học · khách đang pending', 'cố vấn: chờ thanh toán · khoá học: chưa đóng đủ học phí · tính đến hôm nay');
+  h += '<div class="two-col"><div>' + wkrCountTbl_('SẢN PHẨM (CỐ VẤN 1-1)', pPend, pkgNames, 'Chưa có sản phẩm.') + '</div><div>' + wkrCountTbl_('KHOÁ HỌC / MÙA', cPend, openSeasons, 'Chưa có khoá học.') + '</div></div>';
 
-  h += '<div class="two-col"><div>' + sec('Ngành khách quan tâm', 'lead chốt lịch trong kỳ · top 10') + deptChart + '</div>' +
-    '<div>' + sec('Câu hỏi khách điền', qList.length + ' / ' + inWin.length + ' lead có điền') +
-    '<div class="card"><div style="padding:6px 24px 14px;max-height:260px;overflow:auto">' + (qList.length ? qList.map(function (n) { return '<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px"><b>' + escHtml(n.name) + '</b> <span style="color:var(--muted);font-size:11.5px">' + fmtDMY(n.date) + '</span><div style="color:#374151;margin-top:2px;white-space:pre-wrap">' + escHtml(n.question) + '</div></div>'; }).join('') : '<div class="today-empty">Chưa có câu hỏi nào.</div>') + '</div></div></div></div>';
+  // 6) Kết quả & lý do chưa đăng ký (giữ như cũ)
+  h += sec('Kết quả & lý do chưa đăng ký', 'lead có meeting tư vấn trong mốc') + tbl(['KẾT QUẢ', 'SỐ LEAD', '%'], resRows, 'Chưa có dữ liệu.', [1, 2]);
 
-  h += sec('Follow-up hôm nay') + wkFollowCard_(g, {});
+  // 7) Khách đang dùng dịch vụ
+  h += sec('Khách đang dùng dịch vụ', 'cố vấn: đã xác nhận, còn buổi và còn hạn · khoá học: đã đóng tiền, mùa chưa đóng · tính đến hôm nay');
+  h += '<div class="two-col"><div>' + wkrCountTbl_('SẢN PHẨM (CỐ VẤN 1-1)', pAct, pkgNames, 'Chưa có sản phẩm.') + '</div><div>' + wkrCountTbl_('KHOÁ HỌC / MÙA', cAct, openSeasons, 'Chưa có khoá học.') + '</div></div>';
 
-  var badNext = booked.filter(function (n) { return n.deadline && !wkParseDate_(n.deadline); }).length;
-  var noNext = booked.filter(function (n) { return !n.deadline; }).length;
-  var noContact = booked.filter(function (n) { return !n.contacted; }).length;
-  h += sec('Chất lượng dữ liệu') + '<div class="card"><div style="padding:14px 24px;font-size:13px;line-height:1.9">' +
-    '• Lead đã chốt lịch chưa có kết quả (đã qua giờ hẹn): <b>' + nrAll + '</b> / ' + booked.length + '<br>' +
-    '• Lead chốt lịch chưa có ngày hạn follow-up (next_step_deadline): <b>' + noNext + '</b>' + (badNext ? ' · <span style="color:#DC2626">' + badNext + ' ô đang chứa chữ thay vì ngày</span>' : '') + '<br>' +
-    '• Lead chốt lịch chưa điền ngày liên hệ (contacted_date): <b>' + noContact + '</b><br>' +
-    '• Lead chưa gán người phụ trách: <b>' + g.unassigned.length + '</b></div></div>';
+  // 8) Ngành khách quan tâm (giữ nguyên chart)
+  h += '<div>' + sec('Ngành khách quan tâm', 'lead chốt lịch trong kỳ · top 10') + deptChart + '</div>';
   return h + '</div>';
 };
 
