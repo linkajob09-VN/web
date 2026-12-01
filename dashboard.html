@@ -12463,7 +12463,7 @@ function wkNorm_(r) {
     closed: SLA_TERMINAL.indexOf(st) > -1 || reg, created: created, updated: upd,
     dept: String(raw ? r.interested_dept : (r.profile && r.profile.interestedDept) || '').trim(),
     question: String(raw ? r.question : (r.profile && r.profile.question) || '').trim(),
-    nextStep: String(raw ? r.next_step : r.nextStep || '').trim(), deadline: String(raw ? r.next_step_deadline : r.nextStepDeadline || ''), contacted: String(raw ? r.contacted_date : r.contactedDate || '') };
+    nextStep: String((raw ? r.next_step : r.nextStep) || '').trim(), about: String((raw ? r.consult_about : r.consultAbout) || '').trim(), deadline: String((raw ? r.next_step_deadline : r.nextStepDeadline) || '').slice(0, 10), contacted: String(raw ? r.contacted_date : r.contactedDate || '') };
 }
 function wkPast_(n) { return !!(n.when && n.when <= new Date()); }
 function wkNoResult_(n) { return !!(n.date && wkPast_(n) && !n.result && !n.registered); }
@@ -12847,14 +12847,14 @@ function wkrLegend_(series) {
   return '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:8px">' + series.map(function (s) { return '<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:' + s.c + ';margin-right:5px"></i>' + s.l + '</span>'; }).join('') + '</div>';
 }
 // Bảng đếm theo loại (sản phẩm / khoá học)
-function wkrCountTbl_(head, map, universe, emptyTxt) {
+function wkrCountTbl_(head, map, universe, emptyTxt, totalOverride) {
   var keys = {}; (universe || []).forEach(function (k) { keys[k] = 1; }); Object.keys(map).forEach(function (k) { keys[k] = 1; });
   var list = Object.keys(keys).sort(function (a, b) { return (map[b] || 0) - (map[a] || 0) || a.localeCompare(b); });
   var total = list.reduce(function (t, k) { return t + (map[k] || 0); }, 0);
   if (!list.length) return '<div class="card"><div class="today-empty">' + emptyTxt + '</div></div>';
   return '<div class="card" style="overflow-x:auto"><table class="bookings-table"><thead><tr><th>' + head + '</th><th style="text-align:right">SỐ KHÁCH</th></tr></thead><tbody>' +
     list.map(function (k) { var v = map[k] || 0; return '<tr><td>' + escHtml(k) + '</td><td style="text-align:right;' + (v ? 'font-weight:700' : 'color:var(--muted)') + '">' + v + '</td></tr>'; }).join('') +
-    '<tr><td><b>Tổng</b></td><td style="text-align:right"><b>' + total + '</b></td></tr></tbody></table></div>';
+    '<tr><td><b>' + (totalOverride != null ? 'Tổng khách (mỗi khách tính 1 lần)' : 'Tổng') + '</b></td><td style="text-align:right"><b>' + (totalOverride != null ? totalOverride : total) + '</b></td></tr></tbody></table></div>';
 }
 // Khách vận hành cần xử lý: hết hạn còn buổi · sắp hết hạn (10 ngày) · mua nhưng chưa dùng buổi nào
 function wkOpsIssues_(bookings, sessions) {
@@ -12952,10 +12952,9 @@ window.renderWeeklyReport = function () {
   // ── Sản phẩm (cố vấn 1-1) & khoá học: khách đang pending / đang dùng ──
   var pkgOn = function (p) { return !(p.active === false || String(p.active).toUpperCase() === 'FALSE'); };
   var pkgNames = (typeof PACKAGES_RAW !== 'undefined' ? PACKAGES_RAW : []).filter(pkgOn).map(function (p) { return String(p.name || '').trim(); }).filter(Boolean);
-  var pPend = {}, pAct = {}, cPend = {}, cAct = {};
+  var pAct = {}, cAct = {};
   bookings.forEach(function (b) {
     var st = String(b.status || '').trim().toLowerCase(), nm = String(b.package_name || '').trim() || 'Không rõ gói';
-    if (st === 'pending_payment') pPend[nm] = (pPend[nm] || 0) + 1;
     if (st === 'confirmed') {
       var ae = buildAdviseeFromBooking(b, sessions);
       var ended = !ae.sessionsUnlimited && ae.sessionsTotal > 0 && ae.sessionsDone >= ae.sessionsTotal, expired = !!ae.expiry && ae.expiry < today;
@@ -12964,10 +12963,33 @@ window.renderWeeklyReport = function () {
   });
   X.enrollments.forEach(function (en) {
     var lab = seasonLabel(en.season_id), paid = paidByEn[en.enrollment_id] || 0, closed = String((seasonBy[en.season_id] || {}).status || '').trim() === 'Đã đóng';
-    if (seasonPrice(en.season_id) > paid) cPend[lab] = (cPend[lab] || 0) + 1;
     if (!closed && paid > 0) cAct[lab] = (cAct[lab] || 0) + 1;
   });
+  // ── Khách tư vấn đang cân nhắc: nhận diện sản phẩm / khoá học từ NEXT STEP (fallback: dịch vụ quan tâm) ──
+  var nz = function (s) { return stripDiacritics(String(s || '')).toLowerCase().replace(/đ/g, 'd').replace(/\s+/g, ' '); };
+  var courseNames = []; X.courses.forEach(function (c) { var nm = String(c.name || '').trim(); if (nm && courseNames.indexOf(nm) < 0) courseNames.push(nm); });
+  var prodDefs = pkgNames.map(function (nm) { var k = nz(nm); return { label: nm, kind: 'pkg', keys: /dung thu|trial/.test(k) ? ['dung thu', 'trial'] : [k] }; })
+    .concat(courseNames.map(function (nm) { return { label: nm, kind: 'course', keys: [nz(nm)] }; }));
+  var considering = all.filter(function (n) {
+    if (n.closed || n.registered) return false;
+    return n.result === 'Cần thêm thời gian cân nhắc' || n.status === 'Đang follow-up' || (!!n.nextStep && (n.status === 'Đã tư vấn xong' || wkPast_(n)));
+  }).sort(function (a, b) { return String(a.deadline || '9999').localeCompare(String(b.deadline || '9999')); });
+  var prodOf = function (txt) { var z = nz(txt); if (!z) return []; return prodDefs.filter(function (d) { return d.keys.some(function (k) { return k && z.indexOf(k) > -1; }); }); };
+  var pPend = {}, cPend = {}, unknownN = 0;
+  considering.forEach(function (n) {
+    var m = prodOf(n.nextStep); if (!m.length) m = prodOf(n.about);
+    n.prods = m.map(function (d) { return d.label; });
+    if (!m.length) { unknownN++; return; }
+    m.forEach(function (d) { var mp = d.kind === 'pkg' ? pPend : cPend; mp[d.label] = (mp[d.label] || 0) + 1; });
+  });
+  var consideringRows = considering.map(function (n) {
+    var late = n.deadline && n.deadline < today;
+    return '<tr onclick="navToConsultationDetail(\'' + escHtml(n.id) + '\')" style="cursor:pointer"><td><b>' + escHtml(n.name || 'Khách hàng') + '</b><div style="font-size:11.5px;color:var(--muted)">' + escHtml(n.date ? 'Tư vấn ' + fmtDMY(n.date) : '') + '</div></td><td>' + escHtml(n.staff || 'Chưa gán') + '</td><td style="font-size:12.5px">' + escHtml(n.result || n.status) + '</td>' +
+      '<td style="font-size:12.5px;max-width:320px;overflow-wrap:anywhere">' + (n.nextStep ? escHtml(n.nextStep) : '<span style="color:#B45309">Chưa ghi next step</span>') + (n.deadline ? '<div style="font-size:11.5px;color:' + (late ? '#B91C1C;font-weight:700' : 'var(--muted)') + '">Hạn: ' + fmtDMY(n.deadline) + (late ? ' · quá hạn' : '') + '</div>' : '') + '</td>' +
+      '<td style="font-size:12.5px">' + (n.prods.length ? escHtml(n.prods.join(', ')) : '<span style="color:var(--muted)">Chưa rõ</span>') + '</td></tr>';
+  });
   var openSeasons = X.seasons.filter(function (s) { return String(s.status || '').trim() !== 'Đã đóng'; }).map(function (s) { return seasonLabel(s.season_id); });
+  var pendCourseUniverse = courseNames;
   // 3) Kết quả / lý do fail
   var rc = {}; var cntReg = 0;
   inWin.forEach(function (n) {
@@ -13032,8 +13054,11 @@ window.renderWeeklyReport = function () {
   h += '<div style="font-size:12px;color:var(--muted);margin:-8px 4px 14px">Khách đăng ký và doanh thu tính cho Sale phụ trách booking; khách chưa gán Sale được ghép theo Sale của lead cùng email / SĐT, không ghép được thì vào “Chưa gán”.</div>';
 
   // 5) Sản phẩm & khoá học — đang pending
-  h += sec('Sản phẩm & khoá học · khách đang pending', 'cố vấn: chờ thanh toán · khoá học: chưa đóng đủ học phí · tính đến hôm nay');
-  h += '<div class="two-col"><div>' + wkrCountTbl_('SẢN PHẨM (CỐ VẤN 1-1)', pPend, pkgNames, 'Chưa có sản phẩm.') + '</div><div>' + wkrCountTbl_('KHOÁ HỌC / MÙA', cPend, openSeasons, 'Chưa có khoá học.') + '</div></div>';
+  h += sec('Sản phẩm & khoá học · khách đang pending', 'khách đã tư vấn, chưa đăng ký, đang cân nhắc · nhận diện sản phẩm theo tên ghi trong next step');
+  h += '<div class="two-col"><div>' + wkrCountTbl_('SẢN PHẨM (CỐ VẤN 1-1)', pPend, pkgNames, 'Chưa có sản phẩm.') + '</div><div>' + wkrCountTbl_('KHOÁ HỌC', cPend, pendCourseUniverse, 'Chưa có khoá học.') + '</div></div>';
+  h += '<div style="font-size:12px;color:var(--muted);margin:-8px 4px 10px">' + considering.length + ' khách đang cân nhắc · <b style="color:' + (unknownN ? '#B45309' : 'inherit') + '">' + unknownN + ' khách chưa nhận diện được sản phẩm</b> (next step chưa ghi tên gói / khoá học). Một khách nhắc nhiều sản phẩm sẽ được tính ở từng sản phẩm.</div>';
+  h += '<details class="card" style="margin-bottom:14px"><summary style="padding:12px 24px;cursor:pointer;font-size:13px;font-weight:600">Danh sách khách đang cân nhắc và next step (' + considering.length + ')</summary>' +
+    (considering.length ? '<div style="overflow-x:auto"><table class="bookings-table"><thead><tr><th>KHÁCH</th><th>SALE</th><th>KẾT QUẢ</th><th>NEXT STEP</th><th>SẢN PHẨM NHẬN DIỆN</th></tr></thead><tbody>' + consideringRows.join('') + '</tbody></table></div>' : '<div class="today-empty">Không có khách nào đang cân nhắc.</div>') + '</details>';
 
   // 6) Kết quả & lý do chưa đăng ký (giữ như cũ)
   h += sec('Kết quả & lý do chưa đăng ký', 'lead có meeting tư vấn trong mốc') + tbl(['KẾT QUẢ', 'SỐ LEAD', '%'], resRows, 'Chưa có dữ liệu.', [1, 2]);
