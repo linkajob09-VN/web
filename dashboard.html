@@ -12961,7 +12961,7 @@ var LEAD_VIEWS = [
         if (!o.some(function (x) { return x[0] === _leadFilter; })) o.push([_leadFilter, String(_leadFilter).indexOf('st:') === 0 ? 'Trạng thái: ' + String(_leadFilter).slice(3) : 'Bộ lọc đặc biệt']);
         return o;
       })()) +
-      sel('staff', 'Người phụ trách', _leadStaffSel, [['', 'Tất cả'], ['__none', 'Chưa gán người']].concat(Object.keys(staffs).sort().map(function (s) { return [s, s]; }))) +
+      (ljScopeUser_() ? '' : sel('staff', 'Người phụ trách', _leadStaffSel, [['', 'Tất cả'], ['__none', 'Chưa gán người']].concat(Object.keys(staffs).sort().map(function (s) { return [s, s]; })))) +
       sel('status', 'Trạng thái tư vấn', _leadStatusSel, [['', 'Tất cả']].concat(CONSULT_STATUS.concat([LEAD_CONVERTED_STATUS]).map(function (s) { return [s, s]; }))) +
       sel('result', 'Kết quả', _leadResultSel, [['', 'Tất cả'], ['__none', '— Chưa ghi kết quả —']].concat(RESULT_REGISTERED.concat(RESULT_NOT_REGISTERED).map(function (s) { return [s, s]; }))) +
       sel('week', 'Tuần tư vấn', _leadWeekSel, [['', 'Tất cả']].concat(Object.keys(weeks).sort().reverse().slice(0, 16).map(function (k) { var d = wkParseDate_(k); var e = new Date(d); e.setDate(e.getDate() + 6); return [k, wkLbl_(d) + ' – ' + wkLbl_(e) + ' (' + weeks[k] + ')']; }))) +
@@ -12979,7 +12979,7 @@ var LEAD_VIEWS = [
   };
   var oLoadLeads = window.loadNewRegistrationsPage;
   window.loadNewRegistrationsPage = function (keep) {
-    if (keep !== true) { _leadStaffSel = (currentUser && currentUser.subRole === 'Sale') ? (currentUser.name || '') : ''; _leadWeekSel = _leadStatusSel = _leadResultSel = ''; }
+    if (keep !== true) { _leadStaffSel = ''; _leadWeekSel = _leadStatusSel = _leadResultSel = ''; }
     return oLoadLeads.apply(this, arguments);
   };
 })();
