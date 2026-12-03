@@ -1296,15 +1296,14 @@ const SIDEBAR_DEF = {
     { id: 'cus', icon: '👥', label: 'Khách hàng', children: [
       { id: 'lj-newreg',      label: 'Leads tư vấn' },
       { id: 'aee-list',       label: 'Advisee' },
-      { id: 'lj-students',    label: 'Học viên khoá học' },
+      { id: 'lj-students',    label: 'Học viên' },
+      { id: 'lj-meetings',    label: 'Lịch meeting' },
       { id: 'aee-reschedule', label: 'Yêu cầu đổi lịch' },
     ]},
     { id: 'ops', icon: '⚙️', label: 'Vận hành', children: [
-      { id: 'lj-meetings',  label: 'Lịch meeting' },
-      { id: 'stf-schedule', label: 'Lịch tư vấn (Sale)' },
       { id: 'adv-list',     label: 'Advisor' },
+      { id: 'lj-products',  label: 'Cố vấn 1-1' },
       { id: 'lj-courses',   label: 'Khoá học' },
-      { id: 'lj-products',  label: 'Sản phẩm' },
     ]},
     { id: 'rep', icon: '📊', label: 'Báo cáo', children: [
       { id: 'lj-weekly',        label: 'Báo cáo tuần' },
@@ -1315,22 +1314,31 @@ const SIDEBAR_DEF = {
       { id: 'lj-sales-perf',    label: 'Hiệu suất Sale' },
     ]},
     { id: 'adm', icon: '🛠️', label: 'Quản trị', children: [
-      { id: 'stf-list', label: 'Nhân viên' },
+      { id: 'stf-list',       label: 'Nhân viên' },
+      { id: 'stf-schedule',   label: 'Lịch làm việc của Sale' },
+      { id: 'stf-attendance', label: 'Chấm công' },
     ]},
   ],
-  // Menu bên trái cho tài khoản Sale (cùng kiểu với Admin; thu gọn/mở rộng bằng nút ‹ ›)
+  // Menu bên trái cho tài khoản Sale: cùng thứ tự với Admin, chỉ ẩn các mục dành riêng cho Admin
   Sale: [
     { id: 'sale-today', icon: '🏠', label: 'Hôm nay' },
-    { id: 'sale-cus', icon: '👥', label: 'Khách hàng', children: [
-      { id: 'sale-new',     label: 'Khách đăng ký tư vấn' },
-      { id: 'sale-nodate',  label: 'Chưa đặt lịch' },
-      { id: 'sale-buyers',  label: 'Khách đã mua' },
+    { id: 'cus', icon: '👥', label: 'Khách hàng', children: [
+      { id: 'lj-newreg',      label: 'Leads tư vấn' },
+      { id: 'aee-list',       label: 'Advisee' },
+      { id: 'lj-students',    label: 'Học viên' },
+      { id: 'lj-meetings',    label: 'Lịch meeting' },
+      { id: 'aee-reschedule', label: 'Yêu cầu đổi lịch' },
     ]},
-    { id: 'sale-sch', icon: '📅', label: 'Lịch', children: [
-      { id: 'sale-cal',     label: 'Lịch meeting' },
-      { id: 'sale-resched', label: 'Đổi lịch' },
+    { id: 'ops', icon: '⚙️', label: 'Vận hành', children: [
+      { id: 'lj-courses',   label: 'Khoá học' },
     ]},
-    { id: 'sale-kpi', icon: '📊', label: 'KPI cá nhân' },
+    { id: 'rep', icon: '📊', label: 'Báo cáo', children: [
+      { id: 'lj-weekly',        label: 'Báo cáo tuần' },
+    ]},
+    { id: 'adm', icon: '🛠️', label: 'Quản trị', children: [
+      { id: 'stf-schedule',   label: 'Lịch làm việc của Sale' },
+      { id: 'stf-attendance', label: 'Chấm công' },
+    ]},
   ],
   Advisor: [
     { id: 'adv-ov', icon: '📊', label: 'Tổng quan', children: [] },
@@ -1359,6 +1367,7 @@ const ROUTE_MAP = {
   'stf-list':      { fn: function(){ loadStaffListFromSheet(function(){ renderStaff('stf-list'); }); } },
   'stf-kpi':       { fn: function(){ loadSalesPerformancePageAsync(); } },
   'stf-schedule':  { fn: function(){ loadStaffSchedulePageAsync(); } },
+  'stf-attendance': { fn: function(){ loadAttendancePageAsync(); } },
   'adv-list':      { fn: function(){ loadAdvisorsFromSheet(function(){ renderStaff('advisor-mod'); }); } },
   'adv-new':       { fn: function(){ renderStaff('adv-new'); } },
   'aee-list':      { fn: function(){ loadAdviseesFromSheet(function(){ renderStaff('advisee-mod'); }); } },
@@ -1381,6 +1390,124 @@ const ROUTE_MAP = {
   'aee-my':      { legacy: 'my-bookings' },
   'aee-nb':      { legacy: 'new-booking' },
 };
+
+
+// ════════════════════════════════════════════════════════════
+//  CHẤM CÔNG (Admin + Sale) — tab Attendance (Attendance.gs)
+//  Sale: Vào ca / Ra ca + bảng công của mình. Admin: thêm bảng công của tất cả nhân viên.
+// ════════════════════════════════════════════════════════════
+var _attRange = { from: '', to: '' };
+var _attStaff = '';
+function attIso_(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function attMins_(a, b) {
+  var m1 = /^(\d{1,2}):(\d{2})/.exec(a || ''), m2 = /^(\d{1,2}):(\d{2})/.exec(b || '');
+  if (!m1 || !m2) return null;
+  var d = (+m2[1] * 60 + +m2[2]) - (+m1[1] * 60 + +m1[2]);
+  return d >= 0 ? d : null;
+}
+function attHours_(mins) { return mins == null ? '—' : Math.floor(mins / 60) + 'h' + ('0' + (mins % 60)).slice(-2); }
+function attEsc_(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+function loadAttendancePageAsync() {
+  var mc = document.getElementById('main-content');
+  var isAdmin = currentUser && currentUser.subRole === 'Admin';
+  if (!_attRange.from) {
+    var n = new Date(), f = new Date(n.getFullYear(), n.getMonth(), 1);
+    _attRange.from = attIso_(f); _attRange.to = attIso_(n);
+  }
+  mc.innerHTML = pageHeader('Chấm công', 'Đang tải...') + skeletonRows(3);
+  var params = { from: _attRange.from, to: _attRange.to };
+  if (!isAdmin) { params.staff = currentUser.name; params.email = currentUser.email; }
+  else if (_attStaff) params.staff = _attStaff;
+  var todayIso = attIso_(new Date());
+  // Luôn lấy riêng bản ghi hôm nay của mình để hiện đúng nút Vào ca / Ra ca
+  Promise.all([
+    apiGet('getAttendance', params),
+    apiGet('getAttendance', { from: todayIso, to: todayIso, staff: currentUser.name, email: currentUser.email })
+  ]).then(function (rs) {
+    var rows = (rs[0] && rs[0].data) || [];
+    var mine = (rs[1] && rs[1].data) || [];
+    if (activeNavId !== 'stf-attendance') return;
+    mc.innerHTML = renderAttendancePage_(rows, mine[0] || null, isAdmin);
+  }).catch(function (e) {
+    mc.innerHTML = pageHeader('Chấm công', '') + '<div class="card"><div class="empty-state">Không tải được dữ liệu chấm công: ' + attEsc_(e && e.message) + '<br>Kiểm tra đã thêm file Attendance.gs và deploy phiên bản mới chưa.</div></div>';
+  });
+}
+
+function renderAttendancePage_(rows, today, isAdmin) {
+  var html = pageHeader('Chấm công', isAdmin ? 'Bảng công của toàn bộ nhân viên' : 'Bảng công của bạn',
+    '<button class="refresh-btn" onclick="loadAttendancePageAsync()">↻ Làm mới</button>');
+
+  // Thẻ vào ca / ra ca của chính mình
+  var st = !today || !today.check_in ? 'idle' : (today.check_out ? 'done' : 'in');
+  html += '<div class="card" style="padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">' +
+    '<div><div style="font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em">Hôm nay</div>' +
+    '<div style="font-size:18px;font-weight:700;margin-top:4px">' +
+    (st === 'idle' ? 'Bạn chưa vào ca' : st === 'in' ? 'Đang làm việc · vào ca lúc ' + attEsc_(today.check_in) : 'Đã ra ca · ' + attEsc_(today.check_in) + ' → ' + attEsc_(today.check_out) + ' (' + attHours_(attMins_(today.check_in, today.check_out)) + ')') +
+    '</div></div><div style="display:flex;gap:8px">' +
+    (st === 'idle' ? '<button class="login-btn" style="width:auto;padding:10px 22px" id="att-btn" onclick="attDo_(\'attendanceCheckIn\')">▶ Vào ca</button>' : '') +
+    (st === 'in' ? '<button class="login-btn" style="width:auto;padding:10px 22px" id="att-btn" onclick="attDo_(\'attendanceCheckOut\')">■ Ra ca</button>' : '') +
+    '</div></div>';
+
+  // Bộ lọc
+  var staffNames = [];
+  if (isAdmin) {
+    staffNames = (sheetData.staffList || []).filter(function (x) { return x.active !== false && (x.subRole === 'Sale' || x.subRole === 'Admin' || x.role === 'Sale' || x.role === 'Admin'); }).map(function (x) { return x.name; });
+  }
+  html += '<div class="card" style="padding:14px 16px"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">' +
+    '<label style="font-size:12px;color:var(--muted);font-weight:600">Từ ngày<br><input type="date" class="form-input" id="att-from" value="' + _attRange.from + '" style="margin-top:4px"></label>' +
+    '<label style="font-size:12px;color:var(--muted);font-weight:600">Đến ngày<br><input type="date" class="form-input" id="att-to" value="' + _attRange.to + '" style="margin-top:4px"></label>' +
+    (isAdmin ? '<label style="font-size:12px;color:var(--muted);font-weight:600">Nhân viên<br><select class="form-select" id="att-staff" style="margin-top:4px"><option value="">Tất cả</option>' +
+      staffNames.map(function (n) { return '<option value="' + attEsc_(n) + '"' + (n === _attStaff ? ' selected' : '') + '>' + attEsc_(n) + '</option>'; }).join('') + '</select></label>' : '') +
+    '<button class="detail-btn" style="height:34px" onclick="attApply_()">Xem</button></div></div>';
+
+  // Tổng hợp theo nhân viên
+  var by = {};
+  rows.forEach(function (r) {
+    var k = r.staff_name || '?';
+    var o = by[k] || (by[k] = { days: 0, mins: 0, missing: 0 });
+    o.days++;
+    var m = attMins_(r.check_in, r.check_out);
+    if (m == null) { if (r.check_in && !r.check_out && r.date !== attIso_(new Date())) o.missing++; } else o.mins += m;
+  });
+  var names = Object.keys(by).sort();
+  if (isAdmin && names.length) {
+    html += '<div class="card"><div class="card-header"><div class="card-header-left">Tổng hợp theo nhân viên</div></div><div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Số ngày công</th><th>Tổng giờ</th><th>Quên ra ca</th></tr></thead><tbody>' +
+      names.map(function (k) { var o = by[k]; return '<tr><td><strong>' + attEsc_(k) + '</strong></td><td>' + o.days + '</td><td>' + attHours_(o.mins) + '</td><td>' + (o.missing ? '<span style="color:#B91C1C;font-weight:600">' + o.missing + '</span>' : '0') + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div>';
+  }
+
+  // Chi tiết
+  html += '<div class="card"><div class="card-header"><div class="card-header-left">Chi tiết (' + rows.length + ' dòng)</div></div>';
+  if (!rows.length) html += '<div class="empty-state">Chưa có dữ liệu chấm công trong khoảng này</div>';
+  else {
+    html += '<div class="table-wrap"><table><thead><tr><th>Ngày</th>' + (isAdmin ? '<th>Nhân viên</th>' : '') + '<th>Vào ca</th><th>Ra ca</th><th>Số giờ</th><th>Ghi chú</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      var m = attMins_(r.check_in, r.check_out);
+      html += '<tr><td>' + attEsc_(r.date) + '</td>' + (isAdmin ? '<td>' + attEsc_(r.staff_name) + '</td>' : '') +
+        '<td>' + attEsc_(r.check_in || '—') + '</td><td>' + (r.check_out ? attEsc_(r.check_out) : (r.check_in ? '<span style="color:#B45309">chưa ra ca</span>' : '—')) + '</td><td>' + attHours_(m) + '</td><td>' + attEsc_(r.note || '') + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+  }
+  return html + '</div>';
+}
+
+function attApply_() {
+  var f = document.getElementById('att-from'), t = document.getElementById('att-to'), sf = document.getElementById('att-staff');
+  if (f && f.value) _attRange.from = f.value;
+  if (t && t.value) _attRange.to = t.value;
+  _attStaff = sf ? sf.value : '';
+  loadAttendancePageAsync();
+}
+
+function attDo_(action) {
+  var btn = document.getElementById('att-btn');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>'; }
+  apiPost({ action: action, staff_name: currentUser.name, staff_email: currentUser.email, by: currentUser.email }).then(function (res) {
+    if (res && res.success) { toast(action === 'attendanceCheckIn' ? 'Đã vào ca lúc ' + res.check_in : 'Đã ra ca lúc ' + res.check_out, 'success'); loadAttendancePageAsync(); }
+    else { toast((res && res.error) || 'Không chấm công được', 'error'); loadAttendancePageAsync(); }
+  }).catch(function (e) { toast('Lỗi kết nối: ' + e.message, 'error'); loadAttendancePageAsync(); });
+}
 
 let activeNavId = null;
 let openGroupId = null;
@@ -5194,14 +5321,14 @@ function renderMarketingReportPage() {
 // trang, rồi render bảng quản lý.
 function loadProductsPageAsync() {
   var c = document.getElementById('main-content');
-  c.innerHTML = pageHeader('Sản phẩm', 'Thêm / sửa / ẩn các gói meeting — thay đổi được lưu thẳng vào Sheet và áp dụng ngay cho form đặt lịch') + skeletonRows(3);
+  c.innerHTML = pageHeader('Cố vấn 1-1', 'Thêm / sửa / ẩn các gói meeting — thay đổi được lưu thẳng vào Sheet và áp dụng ngay cho form đặt lịch') + skeletonRows(3);
   loadPackagesFromSheet(function(){
     c.innerHTML = renderProductsPage();
   }, true);
 }
 
 function renderProductsPage() {
-  let html = pageHeader('Sản phẩm', 'Thêm / sửa / ẩn các gói meeting — thay đổi được lưu thẳng vào Sheet và áp dụng ngay cho form đặt lịch');
+  let html = pageHeader('Cố vấn 1-1', 'Thêm / sửa / ẩn các gói meeting — thay đổi được lưu thẳng vào Sheet và áp dụng ngay cho form đặt lịch');
   html += '<div class="card"><div class="card-header"><div class="card-header-left">Gói meeting (' + PACKAGES_RAW.length + ')</div>' +
     '<button class="update-btn" onclick="openPackageEditor()">+ Thêm gói mới</button></div>';
   if (!PACKAGES_RAW.length) {
@@ -12786,7 +12913,7 @@ var LEAD_VIEWS = [
   };
   var oLoadLeads = window.loadNewRegistrationsPage;
   window.loadNewRegistrationsPage = function (keep) {
-    if (keep !== true) { _leadStaffSel = _leadWeekSel = _leadStatusSel = _leadResultSel = ''; }
+    if (keep !== true) { _leadStaffSel = (currentUser && currentUser.subRole === 'Sale') ? (currentUser.name || '') : ''; _leadWeekSel = _leadStatusSel = _leadResultSel = ''; }
     return oLoadLeads.apply(this, arguments);
   };
 })();
