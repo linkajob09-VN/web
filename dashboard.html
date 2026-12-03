@@ -1057,11 +1057,76 @@ function toast(msg, type) {
   el._t = setTimeout(function(){ el.className = ''; }, 3500);
 }
 
-function apiGet(action, params) {
+function apiGetRaw_(action, params) {
   params = params || {};
   const merged = Object.assign({action: action}, params);
   const qs = new URLSearchParams(merged).toString();
   return fetchWithTimeout(API + '?' + qs).then(function(r){ return r.json(); });
+}
+
+// ════════════════════════════════════════════════════════════
+//  PHẠM VI DỮ LIỆU CỦA SALE: tài khoản Sale chỉ thấy lead / advisee / học viên / meeting /
+//  doanh thu của khách do mình phụ trách (lead.staff, booking.sale_name, enrollment.sale_name).
+//  Lọc ngay ở lớp apiGet nên mọi trang (Leads, Advisee, Học viên, Lịch, Báo cáo tuần, Hôm nay, KPI) đều theo.
+//  Admin và các vai trò khác không bị ảnh hưởng.
+// ════════════════════════════════════════════════════════════
+function ljScopeUser_() { return (typeof currentUser !== 'undefined' && currentUser && currentUser.subRole === 'Sale') ? currentUser : null; }
+function ljScopeMine_(name, id) {
+  var u = ljScopeUser_(); if (!u) return true;
+  var n = String(name || '').trim().toLowerCase();
+  if (id && u.staffId && String(id) === String(u.staffId)) return true;
+  return !!n && n === String(u.name || '').trim().toLowerCase();
+}
+var _ljScopeCache = null;
+// Tập booking / buổi / enrollment thuộc Sale (cache 60 giây)
+function ljScopeSets_() {
+  if (_ljScopeCache && Date.now() - _ljScopeCache.at < 60000) return _ljScopeCache.p;
+  var p = Promise.all([
+    apiGetRaw_('getBookings', {}).catch(function(){ return null; }),
+    apiGetRaw_('getLeads', {}).catch(function(){ return null; }),
+    apiGetRaw_('getRevenueExtras', {}).catch(function(){ return null; }),
+    apiGetRaw_('getSessions', {}).catch(function(){ return null; })
+  ]).then(function(rs){
+    var bk = {}, ls = {}, en = {}, ss = {};
+    ((rs[0] && rs[0].data) || []).forEach(function(b){ if (ljScopeMine_(b.sale_name, b.sale_id)) bk[String(b.booking_id)] = true; });
+    ((rs[1] && rs[1].data) || []).forEach(function(l){ if (ljScopeMine_(l.staff) && l.session_id) ls[String(l.session_id)] = true; });
+    ((rs[2] && rs[2].data && rs[2].data.enrollments) || []).forEach(function(e){ if (ljScopeMine_(e.sale_name, e.sale_id)) en[String(e.enrollment_id)] = true; });
+    ((rs[3] && rs[3].data) || []).forEach(function(x){
+      if ((x.booking_id && bk[String(x.booking_id)]) || (x.course_enrollment_id && en[String(x.course_enrollment_id)]) || (x.session_id && ls[String(x.session_id)])) ss[String(x.session_id)] = true;
+    });
+    return { bk: bk, ls: ls, en: en, ss: ss };
+  });
+  _ljScopeCache = { at: Date.now(), p: p };
+  p.catch(function(){ _ljScopeCache = null; });
+  return p;
+}
+function apiGet(action, params) {
+  var raw = apiGetRaw_(action, params);
+  if (!ljScopeUser_()) return raw;
+  if (action === 'getLeads') {
+    return raw.then(function(r){ if (r && r.data) r.data = r.data.filter(function(l){ return ljScopeMine_(l.staff); }); return r; });
+  }
+  if (action === 'getBookings') {
+    return raw.then(function(r){ if (r && r.data) r.data = r.data.filter(function(b){ return ljScopeMine_(b.sale_name, b.sale_id); }); return r; });
+  }
+  if (action === 'getSessions' || action === 'getRescheduleRequests' || action === 'getRevenueExtras') {
+    return Promise.all([raw, ljScopeSets_()]).then(function(rs){
+      var r = rs[0], sc = rs[1];
+      if (!r || !r.data) return r;
+      if (action === 'getSessions') {
+        r.data = r.data.filter(function(x){ return !!sc.ss[String(x.session_id)]; });
+      } else if (action === 'getRescheduleRequests') {
+        r.data = r.data.filter(function(x){ return !!sc.ss[String(x.session_id)]; });
+      } else if (r.data.enrollments) {
+        r.data.enrollments = r.data.enrollments.filter(function(e){ return sc.en[String(e.enrollment_id)]; });
+        r.data.payments = (r.data.payments || []).filter(function(x){ return x.type === 'course' ? !!sc.en[String(x.ref_id)] : !!sc.bk[String(x.ref_id)]; });
+      } else if (r.data.payments) {
+        r.data.payments = r.data.payments.filter(function(x){ return !!sc.bk[String(x.ref_id)]; });
+      }
+      return r;
+    });
+  }
+  return raw;
 }
 // Có giới hạn thời gian chờ: nếu máy chủ Apps Script không trả lời thì báo lỗi rõ ràng
 // thay vì để nút "Đăng nhập" xoay mãi.
@@ -1334,6 +1399,7 @@ const SIDEBAR_DEF = {
     ]},
     { id: 'rep', icon: '📊', label: 'Báo cáo', children: [
       { id: 'lj-weekly',        label: 'Báo cáo tuần' },
+      { id: 'sale-kpi',         label: 'KPI cá nhân' },
     ]},
     { id: 'adm', icon: '🛠️', label: 'Quản trị', children: [
       { id: 'stf-schedule',   label: 'Lịch làm việc của Sale' },
