@@ -586,6 +586,10 @@ a.cp-chip.main:hover { opacity:.88; color:#fff; }
       </div>
     </div>
 
+    <div style="text-align:right;margin:-4px 0 14px">
+      <a href="#" onclick="openForgotPasswordModal();return false" style="font-size:13px;color:var(--brand);font-weight:600;text-decoration:none">Quên mật khẩu?</a>
+    </div>
+
     <button class="login-btn" id="login-btn" onclick="doLogin()">Đăng nhập</button>
     <div class="login-error" id="login-error">Email hoặc mật khẩu không đúng</div>
   </div>
@@ -920,6 +924,79 @@ function submitChangePassword() {
     errEl.textContent = 'Lỗi kết nối: ' + err.message;
     errEl.style.display = 'block';
     if (btn) { btn.innerHTML = 'Đổi mật khẩu'; btn.disabled = false; }
+  });
+}
+
+// ── Quên mật khẩu (Advisor & Advisee) ──
+//    Backend cần 2 action: requestPasswordReset {email, role}
+//    và resetPassword {email, role, code, new_password}.
+var _fp = { email: '', role: '' };
+
+function fpField_(id, label, type, placeholder, value) {
+  var input = '<input class="form-input" type="' + type + '" id="' + id + '" placeholder="' + placeholder + '" value="' + escHtml(value || '') + '">';
+  if (type === 'password') input = '<div class="pw-wrap">' + input + '<button type="button" class="pw-eye" tabindex="-1" aria-label="Hiện/ẩn mật khẩu" onclick="togglePw(\'' + id + '\', this)">' + EYE_ON + '</button></div>';
+  return '<div class="modal-field"><div class="form-label">' + label + ' <span style="color:var(--brand)">*</span></div><div style="margin-top:6px">' + input + '</div></div>';
+}
+
+function fpError_(msg) {
+  var el = document.getElementById('fp-error');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.display = msg ? 'block' : 'none';
+}
+
+function fpShow_(body, label, handler, focusId) {
+  document.getElementById('modal-title').textContent = '🔑 Quên mật khẩu';
+  document.getElementById('modal-body').innerHTML = body + '<div id="fp-error" style="color:var(--brand);font-size:12.5px;margin-top:4px;display:none"></div>';
+  document.getElementById('modal-actions').innerHTML =
+    '<button class="btn-secondary" onclick="closeModal()" style="width:auto;padding:10px 20px">Huỷ</button>' +
+    '<button class="login-btn" id="fp-submit" onclick="' + handler + '()" style="width:auto;padding:10px 24px">' + label + '</button>';
+  document.getElementById('modal-overlay').classList.add('open');
+  setTimeout(function(){ var el = document.getElementById(focusId); if (el) el.focus(); }, 100);
+}
+
+function openForgotPasswordModal() {
+  _fp = { email: document.getElementById('login-email').value.trim(), role: selectedRole };
+  fpShow_('<p style="font-size:13.5px;margin:0 0 14px">Nhập email đăng nhập, hệ thống sẽ gửi mã xác nhận 6 số qua email.</p>' +
+    fpField_('fp-email', 'Email', 'email', 'email@gmail.com', _fp.email), 'Gửi mã', 'requestResetCode', 'fp-email');
+}
+
+function fpCall_(payload, label, onOk) {
+  var btn = document.getElementById('fp-submit');
+  fpError_('');
+  btn.innerHTML = '<span class="spinner"></span>'; btn.disabled = true;
+  function fail(msg) { btn.innerHTML = label; btn.disabled = false; fpError_(msg); }
+  apiPost(payload).then(function(res){
+    if (!res || !res.success) return fail((res && res.error) || 'Không thực hiện được, vui lòng thử lại.');
+    onOk(res);
+  }).catch(function(){ fail('Lỗi kết nối, vui lòng thử lại.'); });
+}
+
+function requestResetCode() {
+  var email = ((document.getElementById('fp-email')||{}).value || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { fpError_('Vui lòng nhập email hợp lệ.'); return; }
+  _fp.email = email;
+  fpCall_({ action: 'requestPasswordReset', email: email, role: _fp.role }, 'Gửi mã', function(){
+    fpShow_('<p style="font-size:13.5px;margin:0 0 14px">Nếu <b>' + escHtml(email) + '</b> có tài khoản, mã xác nhận đã được gửi tới email này (kiểm tra cả mục Spam).</p>' +
+      fpField_('fp-code', 'Mã xác nhận', 'text', 'Mã 6 số') +
+      fpField_('fp-new', 'Mật khẩu mới', 'password', 'Tối thiểu 6 ký tự') +
+      fpField_('fp-confirm', 'Xác nhận mật khẩu mới', 'password', 'Nhập lại mật khẩu mới'),
+      'Đặt lại mật khẩu', 'submitResetPassword', 'fp-code');
+  });
+}
+
+function submitResetPassword() {
+  var code = ((document.getElementById('fp-code')||{}).value || '').trim();
+  var newPw = (document.getElementById('fp-new')||{}).value || '';
+  var confirm = (document.getElementById('fp-confirm')||{}).value || '';
+  if (!/^\d{6}$/.test(code)) { fpError_('Mã xác nhận gồm 6 chữ số.'); return; }
+  if (newPw.length < 6) { fpError_('Mật khẩu mới phải có ít nhất 6 ký tự.'); return; }
+  if (newPw !== confirm) { fpError_('Mật khẩu xác nhận không khớp.'); return; }
+  fpCall_({ action: 'resetPassword', email: _fp.email, role: _fp.role, code: code, new_password: newPw }, 'Đặt lại mật khẩu', function(){
+    closeModal();
+    document.getElementById('login-email').value = _fp.email;
+    document.getElementById('login-password').value = '';
+    toast('Đặt lại mật khẩu thành công, mời bạn đăng nhập.', 'success');
   });
 }
 
