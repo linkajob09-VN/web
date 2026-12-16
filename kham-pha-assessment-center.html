@@ -242,6 +242,24 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--orange); outline-of
 .session ol li::before{display:none;} .session ol{list-style:decimal; border-top:none; padding-top:0;}
 @media(max-width:900px){.hero-grid,.adv-grid,.method{grid-template-columns:1fr;}}
 @media(max-width:560px){.a-card{grid-template-columns:1fr;} .a-photo{min-height:280px;}}
+
+.ask{background:none; border:none; font:600 12px 'Montserrat',sans-serif; color:var(--muted-dark); text-decoration:underline; cursor:pointer; margin-top:14px;}
+.co-overlay{position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:900; padding:16px;}
+.co-overlay.show{display:flex;}
+.co-modal{background:#fff; border-radius:20px; width:100%; max-width:460px; max-height:calc(100vh - 32px); overflow:auto; padding:28px 24px; position:relative; color:var(--text); text-align:left;}
+.co-modal h3{font-size:20px; margin-bottom:4px; padding-right:72px;}
+.co-plan{font-size:13px; color:var(--muted);}
+.co-x{position:absolute; right:12px; top:12px; height:34px; padding:0 14px; border-radius:99px; border:0; background:var(--paper); cursor:pointer; font:600 12px 'Montserrat',sans-serif; color:var(--text);}
+.co-field{display:grid; gap:6px; margin-top:14px;}
+.co-field label{font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em;}
+.co-field input,.co-field select{font:inherit; font-size:16px; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--text); width:100%; min-width:0;}
+.co-field input:focus,.co-field select:focus{outline:2px solid var(--orange); border-color:transparent;}
+.co-row2{display:flex; gap:8px;}
+.co-apply{font:700 13px 'Montserrat',sans-serif; background:#fff; border:1px solid var(--line); border-radius:99px; padding:0 18px; cursor:pointer; white-space:nowrap;}
+.co-st{font-size:13px; color:var(--muted); min-height:20px; margin-top:10px;} .co-st.err{color:#C0262D;} .co-st.ok{color:#17794F;}
+.co-sum{display:flex; justify-content:space-between; align-items:baseline; padding:14px 0; margin-top:12px; border-top:1px solid var(--line); font-size:14px;}
+.co-sum b{font-size:22px; color:var(--orange);}
+.co-modal .btn{width:100%;} .co-modal .btn:disabled{opacity:.4; cursor:not-allowed;}
 </style>
 <link rel="stylesheet" href="dang-ky-tu-van.css">
 </head>
@@ -371,7 +389,8 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--orange); outline-of
           <li>Feedback cho phần làm của bạn</li>
           <li>Lớp tối đa 5 bạn, chia theo phòng ban</li>
         </ul>
-        <button class="btn btn-orange" onclick="openConsultWidget()">Đăng ký tư vấn</button>
+        <button class="btn btn-orange" type="button" data-pkg="tc" data-name="Gói Thực chiến" data-price="2000000">Tham gia ngay</button>
+        <button class="ask" type="button" onclick="openConsultWidget()">Đăng ký tư vấn</button>
       </div>
       <div class="price-box hot">
         <span class="eyebrow">Gói Combo</span>
@@ -384,7 +403,8 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--orange); outline-of
           <li>2 buổi cố vấn 1:1 với advisor để mock interview</li>
           <li>Lớp tối đa 5 bạn, chia theo phòng ban</li>
         </ul>
-        <button class="btn btn-orange" onclick="openConsultWidget()">Đăng ký tư vấn</button>
+        <button class="btn btn-orange" type="button" data-pkg="cb" data-name="Gói Combo" data-price="2500000">Tham gia ngay</button>
+        <button class="ask" type="button" onclick="openConsultWidget()">Đăng ký tư vấn</button>
       </div>
     </div>
     <div class="scarcity">Mỗi lớp chỉ nhận tối đa 5 bạn</div>
@@ -482,5 +502,87 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--orange); outline-of
 <script>initSharedNav();</script>
 <script src="dang-ky-tu-van.js"></script>
 <script>initConsultWidget();</script>
+<div class="co-overlay" id="co" aria-hidden="true"><div class="co-modal" role="dialog" aria-modal="true" aria-labelledby="coTitle">
+<button class="co-x" id="coClose" type="button">Đóng</button>
+<div id="stForm"><h3 id="coTitle">Mock Assessment Center</h3><p class="co-plan" id="coPlan"></p>
+<form id="coForm" novalidate>
+<div class="co-field"><label for="coDept">Phòng ban</label><select id="coDept"><option value="">Chọn phòng ban</option><option value="SC">Supply Chain</option><option value="MKT">Marketing</option><option value="HR">HR</option><option value="FIN">Finance</option></select></div>
+<div class="co-field"><label for="coName">Họ tên</label><input type="text" id="coName" autocomplete="name"></div>
+<div class="co-field"><label for="coEmail">Email</label><input type="email" id="coEmail" autocomplete="email"></div>
+<div class="co-field"><label for="coPhone">Số điện thoại</label><input type="tel" id="coPhone" autocomplete="tel" inputmode="tel"></div>
+<div class="co-field"><label for="coCode">Mã ưu đãi (nếu có)</label><div class="co-row2"><input type="text" id="coCode" autocomplete="off"><button class="co-apply" id="coApply" type="button">Áp dụng</button></div></div>
+<p class="co-st" id="coStatus" role="status"></p>
+<div class="co-sum"><span>Tổng thanh toán</span><b id="coAmount"></b></div>
+<button class="btn btn-orange" type="submit" id="coSubmit"></button>
+</form></div>
+<div id="stDone" hidden><h3>Hoàn tất</h3><p class="co-st" id="doneMsg"></p></div>
+</div></div>
+<script>
+(function(){
+var ENDPOINT="https://script.google.com/macros/s/AKfycbx7Bd9VvoyzfiiezQV9huoY2BKHH_Br1RAFIz00mjdyKeis-Zv-38a0gf_b-fMlul2C/exec";
+var PRODUCT="Mock Assessment Center";
+/* season_id trên tab CourseSeasons = "AC-<phòng ban>-<gói>", ví dụ AC-FIN-TC, AC-FIN-CB */
+var $=function(i){return document.getElementById(i)};
+var money=function(n){return Number(n).toLocaleString("vi-VN")+"đ"};
+var pkg="tc",base=0,amount=0,last=null,busy=false;
+var CLOSED="Lớp này chưa mở thanh toán online. Bạn bấm \"Đăng ký tư vấn\" để LinkaJob hỗ trợ.";
+var NET="Không kết nối được. Thử lại sau.";
+function api(p){return fetch(ENDPOINT,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p)}).then(function(r){return r.json()})}
+function st(m,c){$("coStatus").textContent=m;$("coStatus").className="co-st"+(c?" "+c:"")}
+function setAmt(n){amount=n;$("coAmount").textContent=money(n);$("coSubmit").textContent=n===0?"Kích hoạt miễn phí":"Thanh toán "+money(n)}
+function lock(v){busy=v;$("coSubmit").disabled=v;$("coApply").disabled=v}
+function season(){return "AC-"+$("coDept").value+"-"+pkg.toUpperCase()}
+/* Chặn thu sai tiền: học phí máy chủ trả về (chưa áp mã) phải đúng bằng giá trên trang. */
+function check(code){
+  var req={season_id:season(),email:$("coEmail").value.trim()};
+  return api(Object.assign({action:"masterclassPrice",code:""},req)).then(function(d){
+    if(!d.ok||Number(d.amount)!==base)return {ok:false,message:CLOSED};
+    return code?api(Object.assign({action:"masterclassPrice",code:code},req)):d;
+  });
+}
+function reset(){if(base){setAmt(base);st("")}}
+function close(){$("co").classList.remove("show");$("co").setAttribute("aria-hidden","true");if(last)last.focus()}
+document.querySelectorAll("[data-pkg]").forEach(function(b){b.addEventListener("click",function(){
+  last=b;pkg=b.dataset.pkg;base=+b.dataset.price;$("coPlan").textContent=b.dataset.name+" · "+money(base);
+  var tab=document.querySelector('.tab[aria-selected="true"]');
+  if(!$("coDept").value&&tab&&window.ljPickedDept)$("coDept").value=tab.dataset.key.toUpperCase();
+  $("stForm").hidden=false;$("stDone").hidden=true;lock(false);reset();
+  $("co").classList.add("show");$("co").setAttribute("aria-hidden","false");$("coDept").focus();
+})});
+document.querySelectorAll(".tab,[data-go]").forEach(function(t){t.addEventListener("click",function(){window.ljPickedDept=true;$("coDept").value=(t.dataset.key||t.dataset.go).toUpperCase()})});
+$("coClose").onclick=close;
+$("co").addEventListener("mousedown",function(e){if(e.target===$("co"))close()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&$("co").classList.contains("show"))close()});
+["coDept","coEmail","coCode"].forEach(function(i){$(i).addEventListener("input",reset)});
+function valid(){
+  if(!$("coDept").value){st("Chọn phòng ban.","err");return false}
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test($("coEmail").value.trim())){st("Email chưa đúng.","err");return false}
+  return true;
+}
+$("coApply").onclick=function(){
+  var c=$("coCode").value.trim(); if(!c){st("Nhập mã trước.","err");return} if(!valid())return;
+  lock(true);st("Đang kiểm tra…");
+  check(c).then(function(d){lock(false);if(d.ok)setAmt(Number(d.amount));st(d.message||"Mã không hợp lệ.",d.ok?"ok":"err")}).catch(function(){lock(false);st(NET,"err")});
+};
+$("coForm").addEventListener("submit",function(ev){
+  ev.preventDefault(); if(busy)return;
+  var n=$("coName").value.trim(),e=$("coEmail").value.trim(),p=$("coPhone").value.replace(/[\s.\-]/g,""),c=$("coCode").value.trim();
+  if(!valid())return;
+  if(!n){st("Nhập họ tên.","err");return}
+  if(!/^(\+?84|0)\d{9,10}$/.test(p)){st("Số điện thoại chưa đúng.","err");return}
+  lock(true);st("Đang tạo đơn…");
+  check(c).then(function(q){
+    if(!q.ok){lock(false);st(q.message||CLOSED,"err");return}
+    return api({action:"masterclassOrder",season_id:season(),name:n,email:e,phone:p,code:c}).then(function(d){
+      if(!d.ok){lock(false);st(d.message||"Không tạo được đơn.","err");return}
+      if(d.amount===0){$("doneMsg").textContent=d.message||"Đã đăng ký thành công. Kiểm tra email của bạn.";$("stForm").hidden=true;$("stDone").hidden=false;return}
+      var amt=d.amount!=null?Number(d.amount):amount;
+      lock(false);
+      window.location.href=d.payment_url||("thanh-toan.html?order_id="+encodeURIComponent(d.order_id)+"&amount="+amt+"&desc="+encodeURIComponent(PRODUCT)+"&name="+encodeURIComponent(n));
+    });
+  }).catch(function(){lock(false);st(NET,"err")});
+});
+})();
+</script>
 </body>
 </html>
