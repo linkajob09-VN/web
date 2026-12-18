@@ -1,15 +1,63 @@
 /* ════════════════════════════════════════════════════════════
-   LinkaJob — Widget "Đăng ký tư vấn" dùng chung cho mọi trang
-   Cách dùng: thêm vào mỗi trang HTML
-     1) Trong <head>:  <link rel="stylesheet" href="widget.css">
-     2) Cuối <body>, TRƯỚC thẻ đóng </body>:
-                        <div id="lj-widget-root"></div>
-                        <script src="widget.js"></script>
-                        <script>initConsultWidget();</script>
-   Nút "Đăng ký tư vấn" ở nav (đã dùng chung qua nav.html) gọi sẵn
-   openConsultWidget() — chỉ cần đảm bảo widget.js được load trên mọi trang
-   có dùng nav dùng chung, nếu không nút bấm sẽ không có phản ứng gì.
+   LinkaJob — Widget "Đăng ký tư vấn" (1 FILE DUY NHẤT: CSS + HTML + JS)
+   Cách dùng: cuối <body> của mỗi trang, TRƯỚC thẻ đóng </body>:
+        <div id="lj-widget-root"></div>
+        <script src="dang-ky-tu-van.js"></script>
+        <script>initConsultWidget();</script>
+   Không cần <link rel="stylesheet"> hay file .css/.html riêng nữa.
+   Nút "Đăng ký tư vấn" ở nav gọi sẵn openConsultWidget().
    ════════════════════════════════════════════════════════════ */
+/* ===== CSS của widget (tự chèn vào <head>, chỉ chèn 1 lần) ===== */
+var CW_CSS = `/* ════════════════════════════════════════════════════════════
+   LinkaJob — Widget "Đăng ký tư vấn" dùng chung cho mọi trang
+   Cách dùng: <link rel="stylesheet" href="widget.css"> trong <head>
+   ════════════════════════════════════════════════════════════ */
+/* Giá trị dự phòng trong var(--x, ...) giúp widget hiển thị đúng kể cả trên
+   trang KHÔNG định nghĩa bộ biến màu (vd đội-ngũ-advisor.html) — trước đây
+   thiếu biến khiến nền panel thành trong suốt. Trang nào có định nghĩa biến
+   riêng thì biến đó vẫn được ưu tiên như cũ. */
+
+.cw-overlay{ position:fixed; inset:0; background:transparent; z-index:998; display:none;}
+.cw-overlay.show{ display:block;}
+.cw-box{ position:fixed; bottom:20px; right:20px; width:360px; max-width:calc(100vw - 32px); max-height:calc(100vh - 40px); background:var(--paper, #FFFFFF); border:.5px solid var(--line, rgba(28,28,28,.12)); border-radius:18px; box-shadow:0 20px 60px rgba(28,28,28,.18); z-index:999; display:flex; flex-direction:column; overflow:hidden;}
+.cw-head{ display:flex; align-items:flex-start; justify-content:space-between; padding:18px 20px 14px; border-bottom:.5px solid var(--line, rgba(28,28,28,.12)); flex-shrink:0;}
+.cw-title{ font-family:'Montserrat',sans-serif; font-size:15px; font-weight:700; color:var(--text, #1C1C1C);}
+.cw-sub{ font-size:12px; color:var(--muted, rgba(28,28,28,.55)); margin-top:3px;}
+.cw-close{ background:rgba(28,28,28,.05); border:none; width:28px; height:28px; border-radius:8px; color:var(--muted, rgba(28,28,28,.55)); cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0;}
+.cw-close:hover{ background:rgba(28,28,28,.1); color:var(--text, #1C1C1C);}
+.cw-close i{ font-size:15px;}
+.cw-step{ padding:18px 20px 20px; overflow-y:auto;}
+.cw-field{ margin-bottom:14px;}
+.cw-field label{ display:block; font-size:12px; color:var(--muted, rgba(28,28,28,.55)); font-family:'Montserrat',sans-serif; font-weight:500; margin-bottom:6px;}
+.cw-field label span{ color:var(--orange, #fc5229);}
+.cw-field input, .cw-field select, .cw-field textarea{ width:100%; background:#fff; border:.5px solid var(--line, rgba(28,28,28,.12)); border-radius:9px; padding:10px 12px; color:var(--text, #1C1C1C); font-size:13px; font-family:'Montserrat',sans-serif; outline:none; box-sizing:border-box;}
+.cw-field input[type=file]{ padding:8px 12px; font-size:12px; cursor:pointer;}
+.cw-field-hint{ font-size:10.5px; color:var(--muted-2, rgba(28,28,28,.35)); margin-top:5px;}
+.cw-field input::placeholder, .cw-field textarea::placeholder{ color:var(--muted-2, rgba(28,28,28,.35));}
+.cw-field input:focus, .cw-field select:focus, .cw-field textarea:focus{ border-color:var(--orange, #fc5229);}
+.cw-field textarea{ resize:none; line-height:1.5;}
+.cw-field select{ appearance:none;}
+.cw-note{ display:flex; gap:8px; align-items:flex-start; font-size:11.5px; color:var(--muted, rgba(28,28,28,.55)); line-height:1.6; background:var(--orange-tint-2, rgba(252,82,41,.06)); border:.5px solid rgba(252,82,41,.15); border-radius:10px; padding:10px 12px; margin-bottom:16px;}
+.cw-note i{ color:var(--orange, #fc5229); font-size:14px; flex-shrink:0; margin-top:1px;}
+.cw-next{ width:100%; background:var(--orange, #fc5229); color:#fff; font-family:'Montserrat',sans-serif; font-weight:700; font-size:13.5px; padding:12px; border-radius:100px; border:none; cursor:pointer;}
+.cw-next:disabled{ opacity:.35; cursor:not-allowed;}
+
+/* Khối Zalo OA ở màn hình cảm ơn */
+.cw-zalo{ margin-top:18px; padding-top:16px; border-top:.5px solid rgba(252,82,41,.2); font-family:'Montserrat',sans-serif;}
+.cw-zalo p{ font-size:12.5px; line-height:1.6; color:var(--muted, rgba(28,28,28,.55)); margin:0 0 12px;}
+.cw-zalo-btn{ display:inline-block; background:#0068ff; color:#fff; font-weight:700; font-size:13.5px; padding:11px 22px; border-radius:100px; text-decoration:none;}
+.cw-zalo-qr{ display:block; width:150px; height:150px; margin:14px auto 0; background:#fff; padding:6px; border-radius:10px; image-rendering:pixelated;}
+.cw-zalo-qr-note{ display:block; font-size:11px; color:var(--muted-2, rgba(28,28,28,.4)); margin-top:6px;}
+@media(max-width:700px){ .cw-zalo-qr, .cw-zalo-qr-note{ display:none;} }
+
+@media(max-width:480px){ .cw-box{ left:16px; right:16px; bottom:16px; width:auto;} }`;
+(function () {
+  if (document.getElementById('cw-style')) return;
+  var st = document.createElement('style');
+  st.id = 'cw-style';
+  st.textContent = CW_CSS;
+  document.head.appendChild(st);
+})();
 /* ===== LinkaJob tracking: lưu UTM / ref khi khách vào bất kỳ trang nào ===== */
 (function () {
   var KEY = 'lkj_track', DAYS = 30;
@@ -136,6 +184,13 @@ var CW_TEMPLATE = `<div class="cw-overlay" id="cwOverlay" onclick="if(event.targ
   </div>
 </div>
 `;
+var CW_ZALO_URL = 'https://zalo.me/3330349442816450524';
+var CW_ZALO_QR = 'data:image/png;base64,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';
+var CW_ZALO_HTML = '<div class="cw-zalo">' +
+  '<p>Quan tâm Zalo OA LinkaJob để team tư vấn cho bạn nhanh hơn và nhận thông tin lịch hẹn.</p>' +
+  '<a class="cw-zalo-btn" href="' + CW_ZALO_URL + '" target="_blank" rel="noopener">Quan tâm Zalo OA</a>' +
+  '<img class="cw-zalo-qr" src="' + CW_ZALO_QR + '" alt="QR Zalo OA LinkaJob" width="150" height="150">' +
+  '<small class="cw-zalo-qr-note">Hoặc mở Zalo trên điện thoại và quét mã</small></div>';
 var cwPendingOpen = false; // nếu người dùng bấm "Đăng ký tư vấn" trước khi fetch widget.html xong
 
 function initConsultWidget(){
@@ -254,7 +309,7 @@ function cwSubmitLead(){
     cwLeadCaptured = true;
     document.getElementById('cwSuccessDetail').innerHTML =
       'Cảm ơn <strong>' + name + '</strong> đã đăng ký!<br><br>' +
-      'Đội ngũ LinkaJob sẽ liên hệ với bạn trong thời gian sớm nhất.';
+      'Đội ngũ LinkaJob sẽ liên hệ với bạn trong thời gian sớm nhất.' + CW_ZALO_HTML;
     cwGoStep(2);
   })
   .catch(function(err){
