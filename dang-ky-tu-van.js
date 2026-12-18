@@ -42,13 +42,22 @@ var CW_CSS = `/* ═════════════════════
 .cw-next{ width:100%; background:var(--orange, #fc5229); color:#fff; font-family:'Montserrat',sans-serif; font-weight:700; font-size:13.5px; padding:12px; border-radius:100px; border:none; cursor:pointer;}
 .cw-next:disabled{ opacity:.35; cursor:not-allowed;}
 
-/* Khối Zalo OA ở màn hình cảm ơn */
-.cw-zalo{ margin-top:18px; padding-top:16px; border-top:.5px solid rgba(252,82,41,.2); font-family:'Montserrat',sans-serif;}
-.cw-zalo p{ font-size:12.5px; line-height:1.6; color:var(--muted, rgba(28,28,28,.55)); margin:0 0 12px;}
-.cw-zalo-btn{ display:inline-block; background:#0068ff; color:#fff; font-weight:700; font-size:13.5px; padding:11px 22px; border-radius:100px; text-decoration:none;}
-.cw-zalo-qr{ display:block; width:150px; height:150px; margin:14px auto 0; background:#fff; padding:6px; border-radius:10px; image-rendering:pixelated;}
-.cw-zalo-qr-note{ display:block; font-size:11px; color:var(--muted-2, rgba(28,28,28,.4)); margin-top:6px;}
-@media(max-width:700px){ .cw-zalo-qr, .cw-zalo-qr-note{ display:none;} }
+/* Màn hình cảm ơn */
+.cw-done{ text-align:center; padding:8px 4px 2px; font-family:'Montserrat',sans-serif;}
+.cw-done-ico{ width:52px; height:52px; margin:0 auto 12px; border-radius:50%; background:var(--orange-tint-2, rgba(252,82,41,.1)); display:flex; align-items:center; justify-content:center;}
+.cw-done-ico i{ font-size:28px; color:var(--orange, #fc5229);}
+.cw-done-t{ font-size:16px; font-weight:700; color:var(--text, #1C1C1C); line-height:1.4; margin:0 0 6px;}
+.cw-done-s{ font-size:13px; color:var(--muted, rgba(28,28,28,.55)); line-height:1.6; margin:0;}
+.cw-zalo{ margin-top:18px; padding:18px 16px 16px; background:#fff; border:.5px solid var(--line, rgba(28,28,28,.12)); border-radius:14px; text-align:center; font-family:'Montserrat',sans-serif;}
+.cw-zalo-t{ font-size:13.5px; font-weight:700; color:var(--text, #1C1C1C); margin:0 0 4px;}
+.cw-zalo p{ font-size:12px; line-height:1.55; color:var(--muted, rgba(28,28,28,.55)); margin:0 0 14px;}
+.cw-zalo-btn{ display:block; background:#0068ff; color:#fff; font-weight:700; font-size:13.5px; padding:12px 16px; border-radius:100px; text-decoration:none;}
+.cw-zalo-btn:hover{ background:#0057d9;}
+.cw-zalo-or{ display:flex; align-items:center; gap:10px; margin:14px 0 12px; font-size:11px; color:var(--muted-2, rgba(28,28,28,.4));}
+.cw-zalo-or:before, .cw-zalo-or:after{ content:''; flex:1; height:.5px; background:var(--line, rgba(28,28,28,.15));}
+.cw-zalo-qr{ display:block; width:140px; height:140px; margin:0 auto; image-rendering:pixelated;}
+.cw-zalo-qr-note{ display:block; font-size:11px; color:var(--muted-2, rgba(28,28,28,.45)); margin-top:8px;}
+@media(max-width:700px){ .cw-zalo-or, .cw-zalo-qr, .cw-zalo-qr-note{ display:none;} }
 
 @media(max-width:480px){ .cw-box{ left:16px; right:16px; bottom:16px; width:auto;} }`;
 (function () {
@@ -176,10 +185,11 @@ var CW_TEMPLATE = `<div class="cw-overlay" id="cwOverlay" onclick="if(event.targ
     </div>
 
     <div class="cw-step" id="cwStep2" style="display:none">
-      <div class="cw-note" style="text-align:center;padding:20px 4px;font-size:14px;line-height:1.6">
-        <i class="ti ti-circle-check" aria-hidden="true" style="font-size:32px;color:var(--orange);display:block;margin-bottom:10px"></i>
+      <div class="cw-done">
+        <div class="cw-done-ico"><i class="ti ti-check" aria-hidden="true"></i></div>
         <div id="cwSuccessDetail"></div>
       </div>
+      <div id="cwZaloSlot"></div>
     </div>
   </div>
 </div>
@@ -187,10 +197,12 @@ var CW_TEMPLATE = `<div class="cw-overlay" id="cwOverlay" onclick="if(event.targ
 var CW_ZALO_URL = 'https://zalo.me/3330349442816450524';
 var CW_ZALO_QR = 'data:image/png;base64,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';
 var CW_ZALO_HTML = '<div class="cw-zalo">' +
-  '<p>Quan tâm Zalo OA LinkaJob để team tư vấn cho bạn nhanh hơn và nhận thông tin lịch hẹn.</p>' +
+  '<div class="cw-zalo-t">Nhận tư vấn nhanh hơn qua Zalo</div>' +
+  '<p>Quan tâm Zalo OA LinkaJob để team liên hệ và gửi thông tin lịch hẹn cho bạn.</p>' +
   '<a class="cw-zalo-btn" href="' + CW_ZALO_URL + '" target="_blank" rel="noopener">Quan tâm Zalo OA</a>' +
-  '<img class="cw-zalo-qr" src="' + CW_ZALO_QR + '" alt="QR Zalo OA LinkaJob" width="150" height="150">' +
-  '<small class="cw-zalo-qr-note">Hoặc mở Zalo trên điện thoại và quét mã</small></div>';
+  '<div class="cw-zalo-or">hoặc quét mã QR</div>' +
+  '<img class="cw-zalo-qr" src="' + CW_ZALO_QR + '" alt="QR Zalo OA LinkaJob" width="140" height="140">' +
+  '<span class="cw-zalo-qr-note">Mở Zalo trên điện thoại và quét mã</span></div>';
 var cwPendingOpen = false; // nếu người dùng bấm "Đăng ký tư vấn" trước khi fetch widget.html xong
 
 function initConsultWidget(){
@@ -258,6 +270,8 @@ function cwCheckStep1(){
   if (btn) btn.disabled = !(name && phone && validEmail && question && cvOk);
 }
 
+function cwEsc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+
 function cwSubmitLead(){
   var btn = document.getElementById('cwBtn1');
   if (btn.dataset.sending) return;
@@ -308,8 +322,9 @@ function cwSubmitLead(){
     if (!data.success) throw new Error(data.error || 'Lỗi không xác định');
     cwLeadCaptured = true;
     document.getElementById('cwSuccessDetail').innerHTML =
-      'Cảm ơn <strong>' + name + '</strong> đã đăng ký!<br><br>' +
-      'Đội ngũ LinkaJob sẽ liên hệ với bạn trong thời gian sớm nhất.' + CW_ZALO_HTML;
+      '<p class="cw-done-t">Cảm ơn ' + cwEsc(name) + ' đã đăng ký!</p>' +
+      '<p class="cw-done-s">Đội ngũ LinkaJob sẽ liên hệ với bạn trong thời gian sớm nhất.</p>';
+    document.getElementById('cwZaloSlot').innerHTML = CW_ZALO_HTML;
     cwGoStep(2);
   })
   .catch(function(err){
