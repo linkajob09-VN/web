@@ -1463,7 +1463,12 @@ function buildAdviseeFromBooking(b, allSessions, pkgFlag) {
 
   var sessions = [];
   for (var no = 1; no <= sessionsTotal; no++) {
-    var row = mySessions.find(function(s){ return Number(s.session_number) === no; });
+    // Bỏ qua dòng đã huỷ (cancelled): buổi bị huỷ coi như CHƯA xếp lịch để đặt lại; nếu đã đặt lại
+    // (có nhiều dòng cùng số buổi) thì lấy dòng KHÔNG huỷ mới nhất, không lấy dòng huỷ cũ ở trên cùng.
+    var row = mySessions.filter(function(s){
+      var st = String(s.status || '').trim().toLowerCase();
+      return Number(s.session_number) === no && st !== 'cancelled' && st !== 'canceled';
+    }).pop();
 
     if (!row) {
       // Chưa từng có dòng Session cho buổi này — chỉ buổi 1 mở sẵn, còn lại khoá
@@ -3155,6 +3160,8 @@ function loadMeetingCalendarAsync() {
     sessions.forEach(function(s){
       var d = String(s.scheduled_date || '').slice(0, 10);
       if (!d) return;
+      var stC = String(s.status || '').trim().toLowerCase();
+      if (stC === 'cancelled' || stC === 'canceled') return; // buổi đã huỷ không hiện trên lịch
       if (!meetingsByDate[d]) meetingsByDate[d] = [];
       var type = s.advisor_name === STAFF_SLOT_IDENTITY ? 'Tư vấn miễn phí' : 'Cố vấn 1-1';
       meetingsByDate[d].push({
