@@ -1312,14 +1312,16 @@ function loadAdvisorRealDataAsync() {
     apiGet('getBookings', { advisor: currentUser.name }),
     apiGet('getSessions', {}), // lấy hết, tự lọc theo booking_id ở dưới — tránh phụ thuộc backend lọc đúng tên advisor
     apiGet('getSlots', { advisor: currentUser.name }),
+    loadPkgFlags(), // cờ gói (Đồng Hành = không giới hạn buổi) — thiếu thì sessions_total=0 → không hiện buổi nào, NaN%
   ]).then(function(results){
+    var pkgFlags = results[3] || {};
     var bookings = (results[0] && results[0].data) ? results[0].data : [];
     var sessions = (results[1] && results[1].data) ? results[1].data : [];
     var slots    = (results[2] && results[2].data) ? results[2].data : [];
 
     var realAdvisees = bookings
       .filter(function(b){ return b.status === 'confirmed'; })
-      .map(function(b){ return buildAdviseeFromBooking(b, sessions); });
+      .map(function(b){ return buildAdviseeFromBooking(b, sessions, pkgFlags[b.package_name]); });
 
     MOCK.advisees = MOCK.advisees.filter(function(ae){ return normName(ae.advisor) !== normName(currentUser.name); });
     MOCK.advisees = MOCK.advisees.concat(realAdvisees);
@@ -1448,6 +1450,7 @@ function fbCacheSet(sid, obj) {
   try { localStorage.setItem('linkajob_fb_' + sid, JSON.stringify(obj)); } catch (e) {}
 }
 
+function adviseePct_(ae){ return ae && ae.sessionsTotal > 0 ? Math.round(ae.sessionsDone / ae.sessionsTotal * 100) : 0; }
 function buildAdviseeFromBooking(b, allSessions, pkgFlag) {
   var mySessions = allSessions.filter(function(s){ return s.booking_id === b.booking_id; });
   var sessionsTotal = Number(b.sessions_total) || 0;
@@ -2199,7 +2202,7 @@ function renderAdvisorOverview() {
         var pdN = safeParseYMD(nextS.date);
         nextLabel = pdN.valid ? (pdN.dow + ' ' + pdN.dd + '/' + pdN.mm + ' · ' + nextS.timeStart) : ('Chưa rõ ngày · ' + nextS.timeStart);
       }
-      var pct = Math.round(ae.sessionsDone / ae.sessionsTotal * 100);
+      var pct = adviseePct_(ae);
       var needFeedback = ae.sessions.some(function(s){ return s.status === 'done' && !s.advisorNotes; });
 
       html += '<div style="display:flex;align-items:center;gap:14px;padding:16px 24px;border-top:1px solid var(--border);flex-wrap:wrap">';
@@ -4518,7 +4521,7 @@ function renderStaffCareTab(s) {
     html += '<div class="empty-state"><div class="icon">🙋</div>Chưa có khách hàng nào</div>';
   } else {
     MOCK.advisees.forEach(function(ae){
-      var pct = Math.round(ae.sessionsDone / ae.sessionsTotal * 100);
+      var pct = adviseePct_(ae);
       var expiryDate = new Date(ae.expiry + 'T00:00:00');
       var today = new Date(); today.setHours(0,0,0,0);
       var daysLeft = Math.ceil((expiryDate - today) / 86400000);
@@ -4964,7 +4967,7 @@ function renderReportPage() {
   html += '<div class="card"><div class="card-header"><div class="card-header-left">Buổi hoàn thành theo Advisor</div></div>';
   html += '<div style="padding:16px 28px 28px;display:flex;flex-direction:column;gap:14px">';
   sheetData.advisors.forEach(function(a){
-    const pct = a.sessionsTotal > 0 ? Math.round(a.sessionsDone/a.sessionsTotal*100) : 0;
+    const pct = a.sessionsTotal > 0 ? adviseePct_(a) : 0;
     html += '<div><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px"><span><b>' + a.name + '</b> · ' + a.title + '</span><span style="color:var(--muted)">' + a.sessionsDone + '/' + a.sessionsTotal + ' buổi</span></div>';
     html += '<div style="height:8px;background:var(--bg);border-radius:100px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--brand);border-radius:100px;transition:width .4s"></div></div></div>';
   });
@@ -5176,7 +5179,7 @@ function renderAdvisorModule() {
       html += '<tr>';
       html += '<td><div style="display:flex;align-items:center;gap:10px">' + avatarCircle(a.name, 36) + '<div><div style="font-weight:700">' + a.name + '</div><div style="font-size:12px;color:var(--muted)">' + a.title + '</div></div></div></td>';
       html += '<td><b>' + myAdvisees.length + '</b> <span style="color:var(--muted);font-size:12px">advisee</span></td>';
-      html += '<td><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:6px;background:var(--bg);border-radius:100px;overflow:hidden;min-width:60px"><div style="height:100%;width:' + (a.sessionsTotal>0?Math.round(a.sessionsDone/a.sessionsTotal*100):0) + '%;background:var(--green);border-radius:100px"></div></div><span style="font-size:12px;color:var(--muted);white-space:nowrap">' + a.sessionsDone + '/' + a.sessionsTotal + '</span>' + (needNote ? '<span style="background:#FEF3C7;color:#92400E;font-size:10px;font-weight:700;padding:2px 7px;border-radius:100px">Cần nhận xét</span>' : '') + '</div></td>';
+      html += '<td><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:6px;background:var(--bg);border-radius:100px;overflow:hidden;min-width:60px"><div style="height:100%;width:' + (a.sessionsTotal>0?adviseePct_(a):0) + '%;background:var(--green);border-radius:100px"></div></div><span style="font-size:12px;color:var(--muted);white-space:nowrap">' + a.sessionsDone + '/' + a.sessionsTotal + '</span>' + (needNote ? '<span style="background:#FEF3C7;color:#92400E;font-size:10px;font-weight:700;padding:2px 7px;border-radius:100px">Cần nhận xét</span>' : '') + '</div></td>';
       html += '<td style="font-size:13px;color:var(--muted)">' + a.email + '</td>';
       html += '<td><button class="detail-btn" onclick="navToStaffAdvisorDetail(\'' + a.id + '\')">Xem chi tiết →</button></td>';
       html += '</tr>';
@@ -5367,7 +5370,7 @@ function renderStaffAdvisorDetail(advisorId) {
     html += '<div class="empty-state"><div class="icon">👤</div>Chưa có advisee nào</div>';
   } else {
     myAdvisees.forEach(function(ae) {
-      var pctAe = Math.round(ae.sessionsDone / ae.sessionsTotal * 100);
+      var pctAe = adviseePct_(ae);
       var needNoteAe = ae.sessions.some(function(s){ return (s.status==='done'||s.status==='feedback') && !s.advisorNotes; });
       html += '<div style="display:flex;align-items:center;gap:14px;padding:16px 24px;border-top:1px solid var(--border)">';
       html += avatarCircle(ae.name, 40);
@@ -5635,7 +5638,7 @@ function renderAdviseeModule() {
   } else {
     html += '<table class="bookings-table"><thead><tr><th>ADVISEE</th><th>GÓI · ADVISOR</th><th>TIẾN ĐỘ</th><th>TRẠNG THÁI</th><th></th></tr></thead><tbody>';
     MOCK.advisees.forEach(function(ae) {
-      var pct = Math.round(ae.sessionsDone / ae.sessionsTotal * 100);
+      var pct = adviseePct_(ae);
       var hasFeedback = ae.sessions.some(function(s){ return s.status === 'feedback'; });
       var hasUpcoming = ae.sessions.some(function(s){ return s.status === 'upcoming'; });
       var hasReschedule = pendingReschedules.some(function(r){ return r.aeId === ae.id; });
@@ -6729,7 +6732,7 @@ function renderAdviseeDetailForAdvisor(aeId) {
   html += '<span style="background:#F3F4F6;color:var(--muted);font-size:12px;font-weight:600;padding:4px 12px;border-radius:100px">Hết hạn ' + ae.expiry + '</span>';
   html += '</div></div>';
   // Progress bar
-  html += '<div style="text-align:right;min-width:80px"><div style="font-size:24px;font-weight:800;color:var(--brand)">' + Math.round(ae.sessionsDone/ae.sessionsTotal*100) + '%</div><div style="font-size:11px;color:var(--muted)">hoàn thành</div></div>';
+  html += '<div style="text-align:right;min-width:80px"><div style="font-size:24px;font-weight:800;color:var(--brand)">' + adviseePct_(ae) + '%</div><div style="font-size:11px;color:var(--muted)">hoàn thành</div></div>';
   html += '</div></div>';
 
   // ── Danh sách buổi meeting ──
