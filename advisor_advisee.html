@@ -7837,16 +7837,20 @@ tryRestoreSession();
     _delRange: function (key, ds, idx) {
       var st = AV[key]; if (!st) return;
       var f = (buildModel(st.rows, st.o.advisor.name)[ds] || { free: [] }).free[idx]; if (!f) return;
-      if (!global.confirm('Xoá khung giờ ' + str(f.a) + ' – ' + str(f.b) + ' ngày ' + dayFull(ds) + '?\nGiờ đã có advisee đặt được giữ lại.')) return;
-      delSlots(st, f.ids, 'Đã xoá khung giờ');
+      askScope(st, ds, 'Xoá khung giờ ' + str(f.a) + ' – ' + str(f.b), function (later) {
+        if (later) applyWeekly(st, ds, [f.a, f.b], null, 'Đã xoá khung giờ từ ' + dayShort(ds));
+        else delSlots(st, f.ids, 'Đã xoá khung giờ');
+      });
     },
     _skip: function (key, ds) {
       var st = AV[key]; if (!st) return;
       var o = buildModel(st.rows, st.o.advisor.name)[ds]; if (!o) return;
       var ids = []; o.free.forEach(function (f) { f.ids.forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); });
       if (!ids.length) return;
-      if (!global.confirm((st.o.staffMode ? 'Advisor nghỉ ' : 'Nghỉ ') + dayFull(ds) + '?\nCác khoảng giờ trống của ngày này sẽ bị gỡ. Giờ đã có advisee đặt được giữ lại (cần báo advisee hoặc LinkaJob để đổi giờ buổi đó).\nCác tuần khác của lịch cố định không bị ảnh hưởng.')) return;
-      delSlots(st, ids, 'Đã nghỉ ' + dayShort(ds));
+      askScope(st, ds, st.o.staffMode ? 'Advisor nghỉ' : 'Nghỉ', function (later) {
+        if (later) applyWeekly(st, ds, [0, 1440], null, 'Đã nghỉ từ ' + dayShort(ds));
+        else delSlots(st, ids, 'Đã nghỉ ' + dayShort(ds));
+      });
     }
   };
   function actorEmail(st) { return (st.o.actor && st.o.actor.email) || ''; }
@@ -7895,6 +7899,10 @@ tryRestoreSession();
     if (nowM >= 0) from = Math.max(from, Math.ceil((nowM + 1) / STEP) * STEP);
     var pieces = subtract(from, to, busyR);
     if (!pieces.length) { say('Khung giờ này đã có trong lịch (hoặc trùng giờ đã đặt)', 'error'); return; }
+    var rawFrom = Math.ceil(minOf(c.from) / STEP) * STEP, old = null;
+    if (c.replaceIds.length) o.free.forEach(function (x) { if (x.ids.indexOf(c.replaceIds[0]) > -1 && !old) old = [x.a, x.b]; });
+    askScope(st, ds, (c.replaceIds.length ? 'Đổi giờ thành ' : 'Thêm giờ ') + str(rawFrom) + ' – ' + str(to), function (later) {
+      if (later) { busy(st, true); applyWeekly(st, ds, old, [rawFrom, to], 'Đã lưu từ ' + dayShort(ds)); return; }
     busy(st, true);
     var groups = {};
     pieces.forEach(function (pc) { var d = pc[1] - pc[0]; (groups[d] = groups[d] || []).push(ds + '_' + str(pc[0])); });
@@ -7913,6 +7921,97 @@ tryRestoreSession();
         addNext();
       }).catch(function (e) { say('Lỗi kết nối: ' + e.message, 'error'); busy(st, false); });
     } else addNext();
+    });
+  }
+
+  // Hỏi phạm vi áp dụng: cb(false) = chỉ ngày ds, cb(true) = từ ds trở đi (cùng thứ)
+  function askScope(st, ds, what, cb) {
+    var later = st.rulesOk, thu = DOW_FULL[dowIdx(ds)];
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
+    box.innerHTML = '<div class="ljs" style="background:var(--white,#fff);border-radius:16px;padding:20px 22px;max-width:380px;width:100%">' +
+      '<div class="ljs-t">' + esc(what) + '</div><p class="ljs-p" style="margin:6px 0 14px">' + esc(dayFull(ds)) + '. Bạn muốn áp dụng thế nào? Giờ đã có advisee đặt được giữ lại.</p>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+      '<button type="button" class="ljs-btn" data-v="day">Chỉ ngày này</button>' +
+      (later ? '<button type="button" class="ljs-btn sec" data-v="later">Ngày này và các ' + esc(thu) + ' sau đó</button>' : '') +
+      '<button type="button" class="ljs-btn sec" data-v="">Huỷ</button></div></div>';
+    box.onclick = function (e) {
+      var v = e.target.getAttribute && e.target.getAttribute('data-v');
+      if (v == null && e.target !== box) return;
+      box.parentNode.removeChild(box);
+      if (v) cb(v === 'later');
+    };
+    document.body.appendChild(box);
+  }
+
+  function union(list) {
+    var out = [];
+    list.slice().sort(function (a, b) { return a[0] - b[0]; }).forEach(function (r) {
+      var last = out[out.length - 1];
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else out.push([r[0], r[1]]);
+    });
+    return out;
+  }
+  function cut(ranges, x) {   // bỏ đoạn x khỏi các khoảng, giữ mảnh >= 60 phút
+    var out = [];
+    ranges.forEach(function (r) { out = out.concat(x ? subtract(r[0], r[1], [x]) : [r]); });
+    return out;
+  }
+  function freeOf(o) { return o ? o.free.map(function (f) { return [f.a, f.b]; }) : []; }
+
+  // Áp dụng thay đổi (bỏ khoảng old, thêm khoảng neu) cho ngày ds và các tuần sau cùng thứ
+  function applyWeekly(st, ds, old, neu, okMsg) {
+    var p = who(st), actor = actorEmail(st), adv = st.o.advisor.name, dow = dowIdx(ds) + 1;
+    var before = buildModel(st.rows, adv);
+    var hit = st.rules.filter(function (r) {
+      return Number(r.dow) === dow && old && minOf(r.time_start) < old[1] && minOf(r.time_end) > old[0];
+    });
+    var want = cut(hit.map(function (r) { return [minOf(r.time_start), minOf(r.time_end)]; }), old);
+    if (neu) want.push(neu);
+    want = union(want);
+    var chain = Promise.resolve();
+    var post = function (body) { chain = chain.then(function () { return global.apiPost(body).then(okRes); }); };
+    want.forEach(function (w, i) {
+      post({ action: 'saveAvailabilityRule', advisor_name: p.advisor_name, advisor_id: p.advisor_id, advisor_email: p.advisor_email, days: [dow], time_start: str(w[0]), time_end: str(w[1]), rule_id: hit[i] ? hit[i].rule_id : '', by: actor });
+    });
+    hit.slice(want.length).forEach(function (r) { post({ action: 'deleteAvailabilityRule', rule_id: r.rule_id, by: actor }); });
+
+    // Sau đó chỉnh từng ngày: trước ds giữ nguyên như cũ, từ ds trở đi theo giờ mới
+    chain = chain.then(function () { return reloadRows(st); }).then(function () {
+      var now = buildModel(st.rows, adv), seen = {}, ids = [], groups = {};
+      Object.keys(before).concat(Object.keys(now)).forEach(function (d) {
+        if (seen[d] || dowIdx(d) + 1 !== dow) return;
+        seen[d] = true;
+        var target = freeOf(before[d]);
+        if (d >= ds) {
+          var base = before[d] ? target : freeOf(now[d]);
+          target = cut(base, old);
+          if (neu) target = union(target.concat([neu]));
+        }
+        var booked = now[d] ? now[d].booked : [], nowM = nowMinIfToday(d), pieces = [];
+        target.forEach(function (t) {
+          var a = nowM >= 0 ? Math.max(t[0], Math.ceil((nowM + 1) / STEP) * STEP) : t[0];
+          pieces = pieces.concat(subtract(a, t[1], booked));
+        });
+        var cur = freeOf(now[d]);
+        if (JSON.stringify(cur) === JSON.stringify(pieces)) return;
+        (now[d] ? now[d].free : []).forEach(function (f) { f.ids.forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); });
+        pieces.forEach(function (pc) { var du = pc[1] - pc[0]; (groups[du] = groups[du] || []).push(d + '_' + str(pc[0])); });
+      });
+      var c2 = Promise.resolve();
+      chunk(ids, 100).forEach(function (part) { c2 = c2.then(function () { return global.apiPost({ action: 'deleteSlots', slot_ids: part }).then(okRes); }); });
+      Object.keys(groups).forEach(function (du) {
+        chunk(groups[du], 100).forEach(function (part) {
+          c2 = c2.then(function () { return global.apiPost({ action: 'addSlots', advisor: p.advisor_name, advisor_id: p.advisor_id, advisor_email: p.advisor_email, slots: part, duration_minutes: Number(du), added_by: actor }).then(okRes); });
+        });
+      });
+      return c2;
+    });
+    chain.then(function () {
+      say(okMsg + ' ✅', 'success'); st.comp = null; avail.refresh(st.key);
+    }).catch(function (e) {
+      say('Lỗi giữa chừng: ' + e.message + ' — bấm Làm mới để kiểm tra', 'error'); avail.refresh(st.key);
+    });
   }
 
   function keepBulk(st) {
@@ -8052,18 +8151,8 @@ tryRestoreSession();
     h += '<div class="ljs-stats"><span class="ljs-tag ljs-free" style="font-size:12px;padding:4px 10px">🟢 ' + nFree + ' khung giờ trống sắp tới</span>' +
       '<span class="ljs-tag ljs-booked" style="font-size:12px;padding:4px 10px">🟡 ' + nBooked + ' buổi đã được đặt</span></div>';
 
-    // 1) lịch cố định hàng tuần
-    h += '<div class="ljs-sec">🔁 Lịch cố định hàng tuần</div>';
+    // Không hiện danh sách lịch cố định (lịch vẫn tự áp dụng); chỉ giữ cảnh báo nếu tải lỗi
     if (st.rulesErr) h += '<div class="ljs-warn">⚠ ' + esc(st.rulesErr) + '</div>';
-    if (st.rulesOk && !st.rules.length) h += '<div class="ljs-empty">Chưa có lịch cố định. Bấm <b>+ Thêm lịch trống</b> → “Lặp lại hàng tuần” để chọn các thứ trong tuần và khoảng giờ rảnh.</div>';
-    if (st.rules.length) {
-      h += '<div class="ljs-rules">' + st.rules.slice().sort(function (a, b) { return a.dow - b.dow || String(a.time_start).localeCompare(String(b.time_start)); }).map(function (r) {
-        return '<span class="ljs-rl">' + DOW_FULL[r.dow - 1] + ' · ' + esc(r.time_start) + '–' + esc(r.time_end) +
-          '<span><button type="button" title="Sửa" onclick="LJS.avail._open(\'' + key + '\',{rule:\'' + esc(r.rule_id) + '\'})">✎</button>' +
-          '<button type="button" title="Xoá" onclick="LJS.avail._delRule(\'' + key + '\',\'' + esc(r.rule_id) + '\')">🗑</button></span></span>';
-      }).join('') + '</div><div class="ljs-lb">Tự áp dụng cho các tuần tiếp theo (luôn giữ sẵn 8 tuần phía trước).</div>';
-    }
-    h += '<hr class="ljs-hr">';
 
     // 2) lịch tháng
     h += '<div class="ljs-sec">🗓 Lịch theo ngày <span style="font-weight:400;color:var(--muted,#555)">— bấm vào một ngày để xem, sửa hoặc nghỉ</span></div>';
