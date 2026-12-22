@@ -2148,6 +2148,21 @@ function isSaveFb(ai, si) {
 //  • Advisor hiện tại của booking → hiện như cũ.
 //  • Advisor cũ (Advisee đã chuyển sang Advisor khác) → chỉ hiện (bản rút gọn, chỉ các buổi của mình) khi còn buổi
 //    sắp tới hoặc buổi đã xong chưa nhận xét; viết xong nhận xét thì tự biến mất khỏi danh sách.
+// Cấp dữ liệu meeting của 1 Advisor cho lịch "Gửi lịch trống": { 'YYYY-MM-DD': [ {aeId, aeName, no, timeStart, timeEnd, status, hasNotes} ] }
+window.ljsMeetingsFor = function (advName) {
+  var me = normName(advName), by = {};
+  (MOCK.advisees || []).forEach(function (ae) {
+    (ae.sessions || []).forEach(function (s) {
+      if (!s.date || normName(s.advisor || ae.advisor) !== me) return;
+      if (s.status !== 'done' && s.status !== 'feedback' && s.status !== 'upcoming') return;
+      var d = String(s.date).slice(0, 10);
+      (by[d] = by[d] || []).push({ aeId: ae.id, aeName: ae.name, no: s.no, timeStart: s.timeStart, timeEnd: s.timeEnd, status: s.status, hasNotes: !!s.advisorNotes });
+    });
+  });
+  Object.keys(by).forEach(function (d) { by[d].sort(function (a, b) { return String(a.timeStart).localeCompare(String(b.timeStart)); }); });
+  return by;
+};
+
 function advisorScopedAdvisees_(includeExpired) {
   var me = normName(currentUser.name), out = [];
   MOCK.advisees.forEach(function(ae){
@@ -7505,6 +7520,9 @@ tryRestoreSession();
     '.ljs-pill,.ljs-tag{display:inline-block;max-width:100%;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:100px;border:1px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.ljs-free{background:#ECFDF5;color:#047857;border-color:#A7F3D0}',
     '.ljs-booked{background:#FEF3C7;color:#92400E;border-color:#FDE68A}',
+    '.ljs-held{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE}',
+    '.ljs-cell.past.on{opacity:1}.ljs-cell.past.on .ljs-dn{color:var(--muted,#6B6B6B)}',
+    '.ljs-row.mt{background:#F8FAFF;border-color:#DBE7FF;color:#1E3A8A}',
     '.ljs-rule{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE}',
     '.ljs-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted,#555);margin-top:10px}',
     '.ljs-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}',
@@ -7974,6 +7992,11 @@ tryRestoreSession();
     return h;
   }
 
+  // Meeting của Advisor (đã diễn ra + sắp tới) lấy từ dữ liệu buổi cố vấn của trang (nếu trang có cung cấp window.ljsMeetingsFor)
+  function meetingsOf(adv) {
+    try { return typeof global.ljsMeetingsFor === 'function' ? (global.ljsMeetingsFor(adv) || {}) : {}; } catch (e) { return {}; }
+  }
+
   function paint(st) {
     var host = st.host;
     if (!inDom(host)) { var again = host.id && document.getElementById(host.id); if (again) host = st.host = again; else return; }
@@ -7991,7 +8014,7 @@ tryRestoreSession();
     if (st.loading && !st.rows.length) { host.innerHTML = h + '<div class="ljs-empty">Đang tải lịch…</div></div></div>'; return; }
     if (st.slotsErr) h += '<div class="ljs-warn">⚠ Không tải được lịch trống: ' + esc(st.slotsErr) + '</div>';
 
-    var model = buildModel(st.rows, adv), dates = Object.keys(model);
+    var model = buildModel(st.rows, adv), dates = Object.keys(model), mts = meetingsOf(adv);
     var nFree = 0, nBooked = 0;
     dates.forEach(function (d) { nFree += model[d].free.length; nBooked += model[d].booked.length; });
     h += '<div class="ljs-stats"><span class="ljs-tag ljs-free" style="font-size:12px;padding:4px 10px">🟢 ' + nFree + ' khung giờ trống sắp tới</span>' +
@@ -8017,35 +8040,43 @@ tryRestoreSession();
       nav: function (d) { return "LJS.avail._month('" + key + "'," + d + ")"; },
       day: function (ds) { return "LJS.avail._day('" + key + "','" + ds + "')"; },
       cell: function (ds) {
-        var m = model[ds], past = ds < ymd(new Date());
+        var m = model[ds], past = ds < ymd(new Date()), mt = mts[ds] || [];
         var html = '';
         if (m && m.free.length) html += '<span class="ljs-pill ljs-free">' + rangeText(m.free.map(function (f) { return [f.a, f.b]; })) + '</span>';
         if (m && m.booked.length) html += '<span class="ljs-pill ljs-booked">' + m.booked.length + ' đã đặt</span>';
-        return { enabled: !past, html: html };
+        if (past && mt.length) html += '<span class="ljs-pill ljs-held">' + mt.length + ' meeting</span>';
+        return { enabled: !past || mt.length > 0, html: html };
       }
     });
-    h += '<div class="ljs-legend"><span><i style="background:#10B981"></i>Giờ trống</span><span><i style="background:#F59E0B"></i>Đã có người đặt</span><span><i style="background:var(--brand,#F4451A)"></i>Hôm nay</span></div>';
+    h += '<div class="ljs-legend"><span><i style="background:#10B981"></i>Giờ trống</span><span><i style="background:#F59E0B"></i>Đã có người đặt</span><span><i style="background:#3B82F6"></i>Meeting đã diễn ra</span><span><i style="background:var(--brand,#F4451A)"></i>Hôm nay</span></div>';
 
     // 3) form thêm/sửa hoặc panel ngày
     if (st.bulk) h += bulkHtml(st);
     else if (st.comp) h += compHtml(st);
-    else if (st.day) h += dayHtml(st, model);
+    else if (st.day) h += dayHtml(st, model, mts);
     h += '</div></div>';
     host.innerHTML = h;
   }
 
-  function dayHtml(st, model) {
-    var key = st.key, ds = st.day, o = model[ds] || { free: [], booked: [] };
+  function dayHtml(st, model, mts) {
+    var key = st.key, ds = st.day, o = model[ds] || { free: [], booked: [] }, dayMt = ((mts || {})[ds] || []), isPastDay = ds < ymd(new Date());
     var h = '<div class="ljs-day"><div class="ljs-h" style="margin-bottom:10px"><div class="ljs-t" style="font-size:15px">' + esc(dayFull(ds)) + '</div><div class="ljs-acts">' +
-      '<button type="button" class="ljs-btn sec sm" onclick="LJS.avail._open(\'' + key + '\',{date:\'' + ds + '\'})">+ Thêm giờ ngày này</button>' +
+      (isPastDay ? '' : '<button type="button" class="ljs-btn sec sm" onclick="LJS.avail._open(\'' + key + '\',{date:\'' + ds + '\'})">+ Thêm giờ ngày này</button>') +
       (o.free.length ? '<button type="button" class="ljs-btn sec sm danger" onclick="LJS.avail._skip(\'' + key + '\',\'' + ds + '\')">' + (st.o.staffMode ? '🚫 Advisor nghỉ ngày này' : '🚫 Nghỉ ngày này') + '</button>' : '') + '</div></div>';
-    if (!o.free.length && !o.booked.length) h += '<div class="ljs-empty">Chưa có khung giờ nào cho ngày này.</div>';
+    if (!o.free.length && !o.booked.length && !dayMt.length) h += '<div class="ljs-empty">' + (isPastDay ? 'Không có meeting nào trong ngày này.' : 'Chưa có khung giờ nào cho ngày này.') + '</div>';
+    dayMt.forEach(function (x) {
+      var held = x.status === 'done' || x.status === 'feedback';
+      h += '<div class="ljs-row mt"><span>🎥 ' + esc(x.timeStart || '') + (x.timeEnd ? '–' + esc(x.timeEnd) : '') + ' · <b>' + esc(x.aeName) + '</b> · Buổi ' + esc(x.no) +
+        ' <span class="ljs-tag ljs-held" style="margin-left:4px">' + (held ? 'Đã diễn ra' : 'Sắp diễn ra') + '</span>' +
+        (held && !x.hasNotes ? ' <span class="ljs-tag ljs-booked" style="margin-left:4px">Cần nhận xét</span>' : '') + '</span>' +
+        (typeof global.openSessionDetailModal === 'function' ? '<span class="ljs-acts"><button type="button" class="ljs-btn sec sm" onclick="openSessionDetailModal(\'' + esc(x.aeId) + '\',' + Number(x.no) + ')">' + (held && !x.hasNotes ? 'Viết nhận xét' : 'Chi tiết') + '</button></span>' : '') + '</div>';
+    });
     o.free.forEach(function (f, i) {
       h += '<div class="ljs-row"><span><span class="ljs-tag ljs-free" style="font-size:12.5px;padding:4px 10px">🕐 ' + str(f.a) + ' – ' + str(f.b) + '</span> <span style="font-weight:400;color:var(--muted,#555);font-size:12.5px;margin-left:6px">Trống</span></span>' +
         '<span class="ljs-acts"><button type="button" class="ljs-btn sec sm" onclick="LJS.avail._open(\'' + key + '\',{date:\'' + ds + '\',range:' + i + '})">✎ Sửa giờ</button>' +
         '<button type="button" class="ljs-btn sec sm danger" onclick="LJS.avail._delRange(\'' + key + '\',\'' + ds + '\',' + i + ')">🗑 Xoá</button></span></div>';
     });
-    o.booked.forEach(function (b) { h += '<div class="ljs-row bk"><span>🔒 ' + str(b[0]) + ' – ' + str(b[1]) + ' · Đã có Advisee đặt</span></div>'; });
+    if (!dayMt.length) o.booked.forEach(function (b) { h += '<div class="ljs-row bk"><span>🔒 ' + str(b[0]) + ' – ' + str(b[1]) + ' · Đã có Advisee đặt</span></div>'; });
     return h + '</div>';
   }
 
