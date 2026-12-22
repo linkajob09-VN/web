@@ -1326,6 +1326,11 @@ function loadAdvisorRealDataAsync() {
     MOCK.advisees = MOCK.advisees.filter(function(ae){ return normName(ae.advisor) !== normName(currentUser.name); });
     MOCK.advisees = MOCK.advisees.concat(realAdvisees);
 
+    // Giữ danh sách buổi gốc cho lịch "Gửi lịch trống" (xem window.ljsMeetingsFor)
+    var bkById = {};
+    bookings.forEach(function(b){ bkById[b.booking_id] = b; });
+    window._ljsRawSessions = results[1] && results[1].data ? { rows: sessions, bookings: bkById } : null;
+
     // Nạp slot thật cho tab "Gửi lịch trống" (renderSchedulePicker/openAdvisorDayModal đọc từ đây)
     sheetData.slots = slots;
   }).catch(function(err){
@@ -2151,14 +2156,41 @@ function isSaveFb(ai, si) {
 // Cấp dữ liệu meeting của 1 Advisor cho lịch "Gửi lịch trống": { 'YYYY-MM-DD': [ {aeId, aeName, no, timeStart, timeEnd, status, hasNotes} ] }
 window.ljsMeetingsFor = function (advName) {
   var me = normName(advName), by = {};
-  (MOCK.advisees || []).forEach(function (ae) {
-    (ae.sessions || []).forEach(function (s) {
-      if (!s.date || normName(s.advisor || ae.advisor) !== me) return;
-      if (s.status !== 'done' && s.status !== 'feedback' && s.status !== 'upcoming') return;
-      var d = String(s.date).slice(0, 10);
-      (by[d] = by[d] || []).push({ aeId: ae.id, aeName: ae.name, no: s.no, timeStart: s.timeStart, timeEnd: s.timeEnd, status: s.status, hasNotes: !!s.advisorNotes });
+  var add = function (d, m) { (by[d] = by[d] || []).push(m); };
+  var raw = window._ljsRawSessions;
+  if (raw) {
+    // Đếm trực tiếp từ danh sách buổi (cùng nguồn với dashboard), không dựng lại từ booking:
+    // cách cũ làm rơi buổi của booking khác Advisor / không còn 'confirmed', buổi vượt số buổi của gói hoặc trùng số buổi.
+    raw.rows.forEach(function (row) {
+      var st = String(row.status || '').trim().toLowerCase();
+      if (st === 'cancelled' || st === 'canceled') return;
+      var bk = raw.bookings[row.booking_id] || {};
+      if (normName(row.advisor_name || bk.advisor_name) !== me) return;
+      var d = normSheetDate(row.scheduled_date);
+      if (!d) return;
+      var start = normSheetTime(row.scheduled_time) || '', end = '';
+      if (start) {
+        var p = start.split(':'), m = Number(p[0]) * 60 + Number(p[1] || 0) + (Number(row.duration_minutes) || 20);
+        end = ('0' + Math.floor(m / 60) % 24).slice(-2) + ':' + ('0' + m % 60).slice(-2);
+      }
+      // Chỉ cho mở "Chi tiết / Viết nhận xét" khi buổi này có trong hồ sơ Advisee đã tải
+      var ae = (MOCK.advisees || []).filter(function (a) { return a.id === row.booking_id; })[0];
+      var ses = ae && (ae.sessions || []).filter(function (x) { return x.session_id === row.session_id && x.no === Number(row.session_number); })[0];
+      var done = st === 'completed' || !!(row.feedback_rating || row.feedback_text || fbCacheGet(row.session_id));
+      add(d, { aeId: ses ? ae.id : '', aeName: row.advisee_name || bk.advisee_name || '', no: row.session_number,
+        timeStart: start, timeEnd: end,
+        status: done ? 'done' : (new Date(d + 'T' + (start || '00:00')) < new Date() ? 'feedback' : 'upcoming'),
+        hasNotes: !!(row.advisor_note_summary || (ses && ses.advisorNotes)) });
     });
-  });
+  } else {
+    (MOCK.advisees || []).forEach(function (ae) {
+      (ae.sessions || []).forEach(function (s) {
+        if (!s.date || normName(s.advisor || ae.advisor) !== me) return;
+        if (s.status !== 'done' && s.status !== 'feedback' && s.status !== 'upcoming') return;
+        add(String(s.date).slice(0, 10), { aeId: ae.id, aeName: ae.name, no: s.no, timeStart: s.timeStart, timeEnd: s.timeEnd, status: s.status, hasNotes: !!s.advisorNotes });
+      });
+    });
+  }
   Object.keys(by).forEach(function (d) { by[d].sort(function (a, b) { return String(a.timeStart).localeCompare(String(b.timeStart)); }); });
   return by;
 };
@@ -8069,7 +8101,7 @@ tryRestoreSession();
       h += '<div class="ljs-row mt"><span>🎥 ' + esc(x.timeStart || '') + (x.timeEnd ? '–' + esc(x.timeEnd) : '') + ' · <b>' + esc(x.aeName) + '</b> · Buổi ' + esc(x.no) +
         ' <span class="ljs-tag ljs-held" style="margin-left:4px">' + (held ? 'Đã diễn ra' : 'Sắp diễn ra') + '</span>' +
         (held && !x.hasNotes ? ' <span class="ljs-tag ljs-booked" style="margin-left:4px">Cần nhận xét</span>' : '') + '</span>' +
-        (typeof global.openSessionDetailModal === 'function' ? '<span class="ljs-acts"><button type="button" class="ljs-btn sec sm" onclick="openSessionDetailModal(\'' + esc(x.aeId) + '\',' + Number(x.no) + ')">' + (held && !x.hasNotes ? 'Viết nhận xét' : 'Chi tiết') + '</button></span>' : '') + '</div>';
+        (x.aeId && typeof global.openSessionDetailModal === 'function' ? '<span class="ljs-acts"><button type="button" class="ljs-btn sec sm" onclick="openSessionDetailModal(\'' + esc(x.aeId) + '\',' + Number(x.no) + ')">' + (held && !x.hasNotes ? 'Viết nhận xét' : 'Chi tiết') + '</button></span>' : '') + '</div>';
     });
     o.free.forEach(function (f, i) {
       h += '<div class="ljs-row"><span><span class="ljs-tag ljs-free" style="font-size:12.5px;padding:4px 10px">🕐 ' + str(f.a) + ' – ' + str(f.b) + '</span> <span style="font-weight:400;color:var(--muted,#555);font-size:12.5px;margin-left:6px">Trống</span></span>' +
