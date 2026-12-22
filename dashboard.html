@@ -1494,13 +1494,16 @@ function loadAttendancePageAsync() {
     var rows = (rs[0] && rs[0].data) || [];
     var mine = (rs[1] && rs[1].data) || [];
     if (activeNavId !== 'stf-attendance') return;
-    mc.innerHTML = renderAttendancePage_(rows, mine[0] || null, isAdmin);
+    var openShift = mine.filter(function (r) { return r.check_in && !r.check_out; })[0];
+    mc.innerHTML = renderAttendancePage_(rows, openShift || mine[0] || null, isAdmin, mine);
   }).catch(function (e) {
     mc.innerHTML = pageHeader('Chấm công', '') + '<div class="card"><div class="empty-state">Không tải được dữ liệu chấm công: ' + attEsc_(e && e.message) + '<br>Kiểm tra đã thêm file Attendance.gs và deploy phiên bản mới chưa.</div></div>';
   });
 }
 
-function renderAttendancePage_(rows, today, isAdmin) {
+function renderAttendancePage_(rows, today, isAdmin, todayRows) {
+  todayRows = todayRows || (today ? [today] : []);
+  var todayMins = 0; todayRows.forEach(function (r) { var m = attMins_(r.check_in, r.check_out); if (m != null) todayMins += m; });
   var html = pageHeader('Chấm công', isAdmin ? 'Bảng công của toàn bộ nhân viên' : 'Bảng công của bạn',
     '<button class="refresh-btn" onclick="loadAttendancePageAsync()">↻ Làm mới</button>');
 
@@ -1509,10 +1512,12 @@ function renderAttendancePage_(rows, today, isAdmin) {
   html += '<div class="card" style="padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">' +
     '<div><div style="font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em">Hôm nay</div>' +
     '<div style="font-size:18px;font-weight:700;margin-top:4px">' +
-    (st === 'idle' ? 'Bạn chưa vào ca' : st === 'in' ? 'Đang làm việc · vào ca lúc ' + attEsc_(today.check_in) : 'Đã ra ca · ' + attEsc_(today.check_in) + ' → ' + attEsc_(today.check_out) + ' (' + attHours_(attMins_(today.check_in, today.check_out)) + ')') +
+    (st === 'idle' ? 'Bạn chưa vào ca' : st === 'in' ? 'Đang làm việc · vào ca lúc ' + attEsc_(today.check_in) : 'Đã ra ca · ' + attEsc_(today.check_in) + ' → ' + attEsc_(today.check_out) + ' · hôm nay tổng ' + attHours_(todayMins)) +
+    (st === 'in' && todayMins > 0 ? '<div style="font-size:13px;color:var(--muted);margin-top:2px;font-weight:500">Đã làm trước đó hôm nay: ' + attHours_(todayMins) + '</div>' : '') +
     '</div></div><div style="display:flex;gap:8px">' +
     (st === 'idle' ? '<button class="login-btn" style="width:auto;padding:10px 22px" id="att-btn" onclick="attDo_(\'attendanceCheckIn\')">▶ Vào ca</button>' : '') +
     (st === 'in' ? '<button class="login-btn" style="width:auto;padding:10px 22px" id="att-btn" onclick="attDo_(\'attendanceCheckOut\')">■ Ra ca</button>' : '') +
+    (st === 'done' ? '<button class="login-btn" style="width:auto;padding:10px 22px" id="att-btn" onclick="attDo_(\'attendanceCheckIn\')">▶ Vào ca lại</button>' : '') +
     '</div></div>';
 
   // Bộ lọc
@@ -1531,8 +1536,8 @@ function renderAttendancePage_(rows, today, isAdmin) {
   var by = {};
   rows.forEach(function (r) {
     var k = r.staff_name || '?';
-    var o = by[k] || (by[k] = { days: 0, mins: 0, missing: 0 });
-    o.days++;
+    var o = by[k] || (by[k] = { days: 0, mins: 0, missing: 0, seen: {} });
+    if (!o.seen[r.date]) { o.seen[r.date] = 1; o.days++; }
     var m = attMins_(r.check_in, r.check_out);
     if (m == null) { if (r.check_in && !r.check_out && r.date !== attIso_(new Date())) o.missing++; } else o.mins += m;
   });
