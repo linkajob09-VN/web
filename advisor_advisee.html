@@ -6018,7 +6018,7 @@ function openAdviseeSessionModal(sessionNo) {
     if (s.prepInfo) {
       body += '<div class="prep-panel-submitted">';
       body += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div style="font-size:12px;font-weight:700;color:#0369A1">✅ Đã gửi</div><button class="prep-edit-btn" onclick="closeModal();openPrepFormModal(' + sessionNo + ')">✎ Sửa</button></div>';
-      if (s.prepInfo.cvLink)     body += '<div class="prep-submitted-row"><span class="prep-submitted-label">CV / Hồ sơ</span><span class="prep-submitted-val"><a href="' + s.prepInfo.cvLink + '" target="_blank">' + s.prepInfo.cvLink + '</a></span></div>';
+      if (s.prepInfo.cvLink)     body += '<div class="prep-submitted-row"><span class="prep-submitted-label">CV / Hồ sơ</span><span class="prep-submitted-val"><a href="' + prepHref_(s.prepInfo.cvLink) + '" target="_blank">' + s.prepInfo.cvLink + '</a></span></div>';
       if (s.prepInfo.question)   body += '<div class="prep-submitted-row"><span class="prep-submitted-label">Câu hỏi</span><span class="prep-submitted-val">' + s.prepInfo.question + '</span></div>';
       if (s.prepInfo.otherLinks) body += '<div class="prep-submitted-row"><span class="prep-submitted-label">Links khác</span><span class="prep-submitted-val">' + s.prepInfo.otherLinks + '</span></div>';
       body += '</div>';
@@ -6377,6 +6377,12 @@ function aeeSelectStarModal(sessionNo, val) {
   aeeHoverStarModal(sessionNo, val);
 }
 
+// Thêm https:// nếu Advisee dán link thiếu (vd 'drive.google.com/file/...') — nếu không trình duyệt hiểu là đường dẫn tương đối
+function prepHref_(u) {
+  u = String(u || '').trim().split(/[\s,;]+/)[0] || '';
+  return /^https?:\/\//i.test(u) ? u : (u ? 'https://' + u.replace(/^\/+/, '') : '#');
+}
+
 function submitPrepInfoModal(sessionNo) {
   var cv    = (document.getElementById('m-prep-cv-'    + sessionNo)||{}).value || '';
   var q     = (document.getElementById('m-prep-q-'     + sessionNo)||{}).value || '';
@@ -6554,7 +6560,7 @@ function renderPrepCard(prepInfo) {
   if (!prepInfo) return '<div class="prep-missing">Advisee chưa gửi thông tin chuẩn bị.</div>';
   var html = '<div class="prep-card">';
   html += '<div class="prep-card-header"><div class="prep-card-title">📋 Chuẩn bị từ Advisee</div><div class="prep-card-time">' + (prepInfo.submittedAt||'') + '</div></div>';
-  if (prepInfo.cvLink)     html += '<div class="prep-card-row"><div class="prep-card-lbl">CV / Hồ sơ</div><div class="prep-card-val"><a href="' + prepInfo.cvLink + '" target="_blank">' + prepInfo.cvLink + '</a></div></div>';
+  if (prepInfo.cvLink)     html += '<div class="prep-card-row"><div class="prep-card-lbl">CV / Hồ sơ</div><div class="prep-card-val"><a href="' + prepHref_(prepInfo.cvLink) + '" target="_blank">' + prepInfo.cvLink + '</a></div></div>';
   if (prepInfo.question)   html += '<div class="prep-card-row"><div class="prep-card-lbl">Câu hỏi</div><div class="prep-card-val">' + prepInfo.question + '</div></div>';
   if (prepInfo.otherLinks) html += '<div class="prep-card-row"><div class="prep-card-lbl">Links khác</div><div class="prep-card-val">' + prepInfo.otherLinks + '</div></div>';
   html += '</div>';
