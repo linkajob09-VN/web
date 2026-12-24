@@ -13925,6 +13925,92 @@ function csPickSeasonToEnroll_() {
     bulkBusy(st, true);
 
     var chain = Promise.resolve(), nDel = 0, nAdd = 0;
+    // 1) lịch cố định hàng tuần (để tương lai không bị sinh lại giờ cũ)
+    rulesAff.forEach(function (r) {
+      chain = chain.then(function () {
+        return global.apiPost(del
+          ? { action: 'deleteAvailabilityRule', rule_id: r.rule_id, by: actor }
+          : { action: 'saveAvailabilityRule', advisor_name: p.advisor_name, advisor_id: p.advisor_id, advisor_email: p.advisor_email, days: [Number(r.dow)], time_start: str(nf), time_end: str(nt), rule_id: r.rule_id, by: actor }
+        ).then(okRes);
+      });
+    });
+    if (rulesAff.length) chain = chain.then(function () { return reloadRows(st); });   // backend có thể đã tự gỡ/sinh lại giờ → đọc lại rồi xử lý phần còn lại
+    // 2) từng ngày trong phạm vi
+    chain = chain.then(function () {
+      var model = buildModel(st.rows, adv), days = daysOf(model), ids = [], groups = {};
+      days.forEach(function (d) {
+        var o = model[d];
+        if (del) { o.free.forEach(function (f) { f.ids.forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); }); return; }
+        var fromM = nf, nowM = nowMinIfToday(d);
+        if (nowM >= 0) fromM = Math.max(fromM, Math.ceil((nowM + 1) / STEP) * STEP);
+        var pieces = subtract(fromM, nt, o.booked.slice());
+        var same = pieces.length === o.free.length && pieces.every(function (pc, i) { return pc[0] === o.free[i].a && pc[1] === o.free[i].b; });
+        if (same) return;                                                      // ngày này đã đúng giờ mới
+        o.free.forEach(function (f) { f.ids.forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); });
+        pieces.forEach(function (pc) { var du = pc[1] - pc[0]; (groups[du] = groups[du] || []).push(d + '_' + str(pc[0])); });
+      });
+      var c2 = Promise.resolve();
+      chunk(ids, 100).forEach(function (part) { c2 = c2.then(function () { return global.apiPost({ action: 'deleteSlots', slot_ids: part }).then(okRes).then(function () { nDel += part.length; }); }); });
+      Object.keys(groups).forEach(function (du) {
+        chunk(groups[du], 100).forEach(function (part) {
+          c2 = c2.then(function () { return global.apiPost({ action: 'addSlots', advisor: p.advisor_name, advisor_id: p.advisor_id, advisor_email: p.advisor_email, slots: part, duration_minutes: Number(du), added_by: actor }).then(okRes).then(function () { nAdd += part.length; }); });
+        });
+      });
+      return c2;
+    });
+    chain.then(function () {
+      say((del ? 'Đã xoá hàng loạt ✅' : 'Đã đổi giờ hàng loạt ✅') + (rulesAff.length ? ' (kèm ' + rulesAff.length + ' lịch cố định)' : ''), 'success');
+      st.bulk = null; avail.refresh(st.key);
+    }).catch(function (e) {
+      say('Lỗi giữa chừng: ' + e.message + ' — bấm Làm mới để xem phần đã thực hiện', 'error');
+      bulkBusy(st, false); avail.refresh(st.key);
+    });
+  }
+
+  function bulkHtml(st) {
+    var key = st.key, b = st.bulk, id = 'ljs-' + key, del = b.mode === 'delete';
+    var h = '<div class="ljs-comp"><div class="ljs-t" style="font-size:15px;margin-bottom:10px">🛠 Sửa / xoá lịch hàng loạt</div>';
+    h += '<div class="ljs-seg"><button type="button" class="' + (!del ? 'on' : '') + '" onclick="LJS.avail._bulkMode(\'' + key + '\',\'edit\')">✎ Đổi giờ hàng loạt</button>' +
+      '<button type="button" class="' + (del ? 'on' : '') + '" onclick="LJS.avail._bulkMode(\'' + key + '\',\'delete\')">🗑 Xoá / nghỉ hàng loạt</button></div>';
+    h += '<div class="ljs-fields"><div><div class="ljs-lb">Từ ngày</div><input class="ljs-in" type="date" id="' + id + '-bf" value="' + esc(b.from) + '" min="' + ymd(new Date()) + '"></div>' +
+      '<div><div class="ljs-lb">Đến ngày</div><input class="ljs-in" type="date" id="' + id + '-bt" value="' + esc(b.to) + '" min="' + ymd(new Date()) + '"' + (b.open ? ' disabled' : '') + '></div></div>';
+    h += '<label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;margin:8px 0;cursor:pointer"><input type="checkbox" id="' + id + '-bo" ' + (b.open ? 'checked' : '') + ' onchange="LJS.avail._bulkOpen(\'' + key + '\',this.checked)" style="margin-top:3px"> <span><b>Mọi ngày sắp tới</b> (không giới hạn ngày kết thúc)' +
+      (st.rulesOk && st.rules.length ? '<br><span style="color:var(--muted,#555);font-size:12px">Tick mục này thì lịch cố định hàng tuần của các thứ đã chọn cũng được ' + (del ? 'xoá' : 'cập nhật') + ', để các tuần sau không tự sinh lại giờ cũ.</span>' : '') + '</span></label>';
+    h += '<div class="ljs-lb">Áp dụng cho các thứ trong tuần</div><div class="ljs-dows">';
+    for (var i = 1; i <= 7; i++) h += '<button type="button" class="ljs-dow' + (b.dows.indexOf(i) > -1 ? ' on' : '') + '" onclick="LJS.avail._bulkDow(\'' + key + '\',' + i + ')">' + DOW_SHORT[i - 1] + '</button>';
+    h += '</div>';
+    if (!del) h += '<div class="ljs-fields"><div><div class="ljs-lb">Giờ mới: rảnh từ</div>' + timeSelect(id + '-btf', b.tf) + '</div><div><div class="ljs-lb">Đến</div>' + timeSelect(id + '-btt', b.tt) + '</div></div>';
+    h += '<div class="ljs-lb" style="line-height:1.6;margin-top:8px">' + (del
+      ? 'Xoá toàn bộ giờ <b>còn trống</b> trong phạm vi đã chọn (dùng khi Advisor nghỉ nhiều ngày). Giờ đã có advisee đặt được giữ lại.'
+      : 'Thay các khung giờ <b>còn trống</b> của những ngày trong phạm vi bằng khung giờ mới (tối thiểu 60 phút). Giờ đã có advisee đặt được giữ lại. Ngày chưa có lịch trống sẽ không bị thêm.') + '</div>';
+    h += '<div class="ljs-foot"><button type="button" class="ljs-btn sec" onclick="LJS.avail._bulkClose(\'' + key + '\')">Đóng</button>' +
+      '<button type="button" class="ljs-btn' + (del ? ' danger' : '') + '" id="' + id + '-bsave" onclick="LJS.avail._bulkRun(\'' + key + '\')">' + (del ? 'Xoá hàng loạt' : 'Đổi giờ hàng loạt') + '</button></div></div>';
+    return h;
+  }
+
+  function paint(st) {
+    var host = st.host;
+    if (!inDom(host)) { var again = host.id && document.getElementById(host.id); if (again) host = st.host = again; else return; }
+    var key = st.key, o = st.o, adv = o.advisor.name;
+    var title = o.staffMode ? '📅 Lịch trống của ' + esc(adv) : '📅 Lịch trống của tôi';
+    var h = '<div class="ljs"><div class="ljs-card">' +
+      '<div class="ljs-h"><div class="ljs-t">' + title + '</div><div class="ljs-acts">' +
+      '<button type="button" class="ljs-btn sec sm" onclick="LJS.avail.refresh(\'' + key + '\')">↻ Làm mới</button>' +
+      '<button type="button" class="ljs-btn sec sm" onclick="LJS.avail._bulk(\'' + key + '\')">🛠 Sửa / xoá hàng loạt</button>' +
+      '<button type="button" class="ljs-btn" onclick="LJS.avail._open(\'' + key + '\')">+ Thêm lịch trống</button></div></div>';
+    h += '<p class="ljs-p">' + (o.staffMode
+      ? 'Bạn đang chỉnh lịch <b>thay Advisor</b>. Mọi thay đổi hiện ngay cho Advisee khi đặt lịch.'
+      : 'Bạn chỉ cần gửi lịch <b>một lần</b> — hệ thống tự áp dụng cho các tuần tiếp theo. Khi bận, hãy <b>nghỉ ngày đó</b> hoặc sửa giờ ngay trên lịch.') +
+      ' Mỗi buổi meeting dài 60 phút.</p>';
+    if (st.loading && !st.rows.length) { host.innerHTML = h + '<div class="ljs-empty">Đang tải lịch…</div></div></div>'; return; }
+    if (st.slotsErr) h += '<div class="ljs-warn">⚠ Không tải được lịch trống: ' + esc(st.slotsErr) + '</div>';
+
+    var model = buildModel(st.rows, adv), dates = Object.keys(model);
+    var nFree = 0, nBooked = 0;
+    dates.forEach(function (d) { nFree += model[d].free.length; nBooked += model[d].booked.length; });
+    h += '<div class="ljs-stats"><span class="ljs-tag ljs-free" style="font-size:12px;padding:4px 10px">🟢 ' + nFree + ' khung giờ trống sắp tới</span>' +
+      '<span class="ljs-tag ljs-booked" style="font-size:12px;padding:4px 10px">🟡 ' + nBooked + ' buổi đã được đặt</span></div>';
+
     // (đã ẩn danh sách 'Lịch cố định hàng tuần' — vẫn tạo/sửa lịch lặp qua nút + Thêm lịch trống / Sửa, xoá hàng loạt)
 
     // 2) lịch tháng
