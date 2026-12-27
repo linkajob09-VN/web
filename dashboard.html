@@ -13519,6 +13519,7 @@ function csPickSeasonToEnroll_() {
     '.ljs-pill,.ljs-tag{display:inline-block;max-width:100%;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:100px;border:1px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.ljs-free{background:#ECFDF5;color:#047857;border-color:#A7F3D0}',
     '.ljs-booked{background:#FEF3C7;color:#92400E;border-color:#FDE68A}',
+    '.ljs-fold>summary{cursor:pointer;font-weight:700;font-size:13.5px;margin:4px 0 8px;color:var(--muted,#6B6B6B)}',
     '.ljs-rule{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE}',
     '.ljs-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted,#555);margin-top:10px}',
     '.ljs-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}',
@@ -13730,8 +13731,11 @@ function csPickSeasonToEnroll_() {
     },
     refresh: function (key) {
       var st = AV[key]; if (!st) return;
-      st.loading = true; paint(st);
-      var adv = st.o.advisor.name;
+      var adv = st.o.advisor.name, ck = 'ljs_av_' + adv;
+      if (!st.warm) { // tải nhanh: vẽ ngay từ bản lưu lần trước (nếu có), rồi cập nhật ngầm
+        try { var cc = JSON.parse(localStorage.getItem(ck) || 'null'); if (cc && cc.rows) { st.rows = cc.rows; st.rules = cc.rules || []; st.rulesOk = !!cc.rulesOk; st.warm = true; } } catch (e0) { }
+      }
+      st.loading = !st.warm; paint(st);
       Promise.all([
         global.apiGet('getSlots', { advisor: adv }).catch(function (e) { return { _err: e.message }; }),
         global.apiPost({ action: 'getAvailabilityRules', advisor_name: adv }).catch(function (e) { return { _err: e.message }; })
@@ -13740,6 +13744,7 @@ function csPickSeasonToEnroll_() {
         st.rows = (s && s.data) || []; st.slotsErr = (s && s._err) || '';
         if (ru && ru.success) { st.rules = ru.data || []; st.rulesErr = ''; st.rulesOk = true; }
         else { st.rules = []; st.rulesOk = false; var msg = (ru && (ru.error || ru._err)) || 'không tải được'; st.rulesErr = /Unknown action/i.test(msg) ? 'Backend chưa bật tính năng lịch cố định hàng tuần (cần Availability.gs).' : msg; }
+        if (!st.slotsErr) { st.warm = true; try { localStorage.setItem(ck, JSON.stringify({ rows: st.rows, rules: st.rules, rulesOk: st.rulesOk, t: Date.now() })); } catch (e1) { } }
         st.loading = false; paint(st);
         if (st.o.onLoaded) { var f = st.o.onLoaded; st.o.onLoaded = null; try { f(); } catch (e) { } }
       });
@@ -14011,7 +14016,19 @@ function csPickSeasonToEnroll_() {
     h += '<div class="ljs-stats"><span class="ljs-tag ljs-free" style="font-size:12px;padding:4px 10px">🟢 ' + nFree + ' khung giờ trống sắp tới</span>' +
       '<span class="ljs-tag ljs-booked" style="font-size:12px;padding:4px 10px">🟡 ' + nBooked + ' buổi đã được đặt</span></div>';
 
-    // (đã ẩn danh sách 'Lịch cố định hàng tuần' — vẫn tạo/sửa lịch lặp qua nút + Thêm lịch trống / Sửa, xoá hàng loạt)
+    // 1) lịch cố định hàng tuần — thu gọn mặc định (bấm để xem / sửa); lỗi tải thì LUÔN hiện cảnh báo
+    if (st.rulesErr) h += '<div class="ljs-warn">⚠ Không tải được lịch cố định hàng tuần: ' + esc(st.rulesErr) + ' — hiện chỉ thêm được lịch theo từng ngày.</div>';
+    h += '<details class="ljs-fold"><summary>🔁 Lịch cố định hàng tuần' + (st.rules.length ? ' (' + st.rules.length + ')' : '') + ' — bấm để xem / sửa</summary>';
+    if (st.rulesOk && !st.rules.length) h += '<div class="ljs-empty">Chưa có lịch cố định. Bấm <b>+ Thêm lịch trống</b> → “Lặp lại hàng tuần” để chọn các thứ trong tuần và khoảng giờ rảnh.</div>';
+    if (st.rules.length) {
+      h += '<div class="ljs-rules">' + st.rules.slice().sort(function (a, b) { return a.dow - b.dow || String(a.time_start).localeCompare(String(b.time_start)); }).map(function (r) {
+        return '<span class="ljs-rl">' + DOW_FULL[r.dow - 1] + ' · ' + esc(r.time_start) + '–' + esc(r.time_end) +
+          '<span><button type="button" title="Sửa" onclick="LJS.avail._open(\'' + key + '\',{rule:\'' + esc(r.rule_id) + '\'})">✎</button>' +
+          '<button type="button" title="Xoá" onclick="LJS.avail._delRule(\'' + key + '\',\'' + esc(r.rule_id) + '\')">🗑</button></span></span>';
+      }).join('') + '</div><div class="ljs-lb">Tự áp dụng cho các tuần tiếp theo (luôn giữ sẵn 8 tuần phía trước).</div>';
+    }
+    h += '</details>';
+    h += '<hr class="ljs-hr">';
 
     // 2) lịch tháng
     h += '<div class="ljs-sec">🗓 Lịch theo ngày <span style="font-weight:400;color:var(--muted,#555)">— bấm vào một ngày để xem, sửa hoặc nghỉ</span></div>';
