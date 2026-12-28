@@ -925,7 +925,7 @@ function buildAdviseeFromBooking(b, allSessions) {
     sessions.push({
       no: no, date: row.scheduled_date || null, timeStart: row.scheduled_time || null, timeEnd: timeEnd,
       status: status, feedback: feedbackObj, meetLink: row.meet_link || '', prepInfo: prepInfoObj, advisorNotes: advisorNotesObj,
-      session_id: row.session_id, prepRequired: String(row.prep_required || '').toLowerCase() === 'yes',
+      session_id: row.session_id, advisor: row.advisor_name || '', prepRequired: String(row.prep_required || '').toLowerCase() === 'yes',
     });
   }
 
@@ -7973,7 +7973,7 @@ function openAdviseeSessionModal(sessionNo) {
   if (s.status === 'upcoming' && !s.date) body += '<button class="detail-btn" onclick="closeModal();openBookSessionModal(\'' + ae.id + '\',' + sessionNo + ')">🗓 Chọn giờ meeting</button>';
   else if (s.status === 'upcoming' && s.date) body += '<button class="detail-btn" onclick="closeModal();openRescheduleModal(\'' + ae.id + '\',' + sessionNo + ',\'advisee\')">🔄 Đổi giờ</button>';
   var _mdAct = body;
-  body = _mdHead + mdInfo_({ type: escHtml(ae.pkg || 'Cố vấn 1-1') + ' · buổi ' + sessionNo, advisor: escHtml(ae.advisor || ''), advisee: escHtml(ae.name || ''), time: escHtml(dateLabel), timeAction: _mdAct, status: mdStatus_(s.status), meet: mdMeet_(s.meetLink) });
+  body = _mdHead + mdInfo_({ type: escHtml(ae.pkg || 'Cố vấn 1-1') + ' · buổi ' + sessionNo, advisor: escHtml((s && s.advisor) || ae.advisor || ''), advisee: escHtml(ae.name || ''), time: escHtml(dateLabel), timeAction: _mdAct, status: mdStatus_(s.status), meet: mdMeet_(s.meetLink) });
 
   // Chuẩn bị của Advisee (xanh dương)
   var _mdKeep = body; body = '';
@@ -8593,7 +8593,7 @@ function openSessionDetailModal(aeId, sessionNo) {
   var _mdHead = body; body = '';
   if (s.status === 'upcoming' && s.date) body += '<button class="detail-btn" onclick="closeModal();openRescheduleModal(\'' + ae.id + '\',' + sessionNo + ',\'advisor\')">🔄 Đổi giờ</button>';
   var _mdAct = body;
-  body = _mdHead + mdInfo_({ type: escHtml(ae.pkg || 'Cố vấn 1-1') + ' · buổi ' + sessionNo, advisor: escHtml(ae.advisor || ''), advisee: escHtml(ae.name || ''), time: escHtml(dateLabel), timeAction: _mdAct, status: mdStatus_(s.status), meet: mdMeet_(s.meetLink) });
+  body = _mdHead + mdInfo_({ type: escHtml(ae.pkg || 'Cố vấn 1-1') + ' · buổi ' + sessionNo, advisor: escHtml((s && s.advisor) || ae.advisor || ''), advisee: escHtml(ae.name || ''), time: escHtml(dateLabel), timeAction: _mdAct, status: mdStatus_(s.status), meet: mdMeet_(s.meetLink) });
 
   // Chuẩn bị của Advisee (xanh dương)
   var _secPrep = renderPrepCard(s.prepInfo);
