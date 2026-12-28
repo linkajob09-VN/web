@@ -1060,6 +1060,8 @@ function toast(msg, type) {
 function apiGetRaw_(action, params) {
   params = params || {};
   const merged = Object.assign({action: action}, params);
+  // Sale: gửi kèm email để SERVER chỉ trả số liệu của chính Sale này (doanh thu, lead, booking)
+  if (['getBookings','getLeads','getRevenueExtras'].indexOf(action) > -1 && typeof ljScopeUser_ === 'function' && ljScopeUser_() && currentUser.email) merged.scope_email = currentUser.email;
   const qs = new URLSearchParams(merged).toString();
   return fetchWithTimeout(API + '?' + qs).then(function(r){ return r.json(); });
 }
@@ -13117,7 +13119,7 @@ window.renderWeeklyReport = function () {
   var days = [], dayBy = {};
   for (var dt = new Date(R.a); dt <= R.b; dt.setDate(dt.getDate() + 1)) { var o = { key: ymd(dt), label: dt.getDate() + '/' + (dt.getMonth() + 1), lead: 0, meet: 0, cus: 0, rev: 0 }; days.push(o); dayBy[o.key] = o; }
   var team = {}, T = function (name) { return team[name] || (team[name] = { name: name, lead: 0, meet: 0, adv: 0, stu: 0, rev: 0 }); };
-  try { (sheetData.staffList || []).filter(function (st) { return isSaleLike_(st) && st.active; }).forEach(function (st) { T(st.name); }); } catch (e) { }
+  try { if (!ljScopeUser_()) (sheetData.staffList || []).filter(function (st) { return isSaleLike_(st) && st.active; }).forEach(function (st) { T(st.name); }); } catch (e) { }
   leadsIn.forEach(function (n) { T(n.staff || 'Chưa gán').lead++; var o = dayBy[ymd(n.created)]; if (o) o.lead++; });
   inWin.forEach(function (n) { T(n.staff || 'Chưa gán').meet++; if (dayBy[n.date]) dayBy[n.date].meet++; });
   var cusAdv = 0, cusStu = 0, rev = 0, revFull = 0, revInst = 0, revCourse = 0;
